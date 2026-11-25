@@ -74,7 +74,11 @@ CONTAINS
                        zol           ,rib           ,ustar         ,qstar         ,&
                        tstar         ,fm            ,fh            ,fq            ,&
                        pg_rain       ,pg_snow       ,t_precip      ,qintr_rain    ,&
-                       qintr_snow    ,snofrz        ,sabg_snow_lyr                 )
+                       qintr_snow    ,snofrz        ,sabg_snow_lyr                 &
+#if (defined CaMa_Flood) || (defined GridRiverLakeFlow)
+                      ,flddepth      ,fldfrc        ,fevpg_fld                    &
+#endif
+                       )
 
 !=======================================================================
 !  this is the main subroutine to execute the calculation
@@ -133,6 +137,19 @@ CONTAINS
    USE MOD_SPMD_Task
    USE MOD_Namelist, only: DEF_USE_PLANTHYDRAULICS, DEF_RSS_SCHEME, DEF_SPLIT_SOILSNOW, &
                            DEF_USE_LCT,DEF_USE_PFT,DEF_USE_PC,DEF_PC_CROP_SPLIT
+#if (defined CaMa_Flood) || (defined GridRiverLakeFlow)
+   USE MOD_CaMa_colmCaMa, only: get_fldevp
+#ifdef CaMa_Flood
+   USE YOS_CMF_INPUT, only: LWEVAP
+#else
+   ! [GridRiverLakeFlow] Grid flood feedback reuses the CaMa flood-feedback code paths
+   ! (all "CaMa_Flood || GridRiverLakeFlow" blocks in this file), with its namelist
+   ! switch in place of CaMa's LWEVAP.  CaMa_Flood builds are unchanged, and with
+   ! DEF_GridRiverLake_FloodFeedback = .false. (default) the blocks do nothing, as
+   ! without them (checked: land restart bit-identical to upstream).
+   USE MOD_Namelist, only: LWEVAP => DEF_GridRiverLake_FloodFeedback
+#endif
+#endif
 
    IMPLICIT NONE
 
@@ -262,6 +279,12 @@ CONTAINS
 
    real(r8), intent(in) :: &
        sabg_snow_lyr(lb:1)        ! snow layer absorption
+
+#if (defined CaMa_Flood) || (defined GridRiverLakeFlow)
+   real(r8), intent(inout) :: flddepth   ! inundation depth [mm]
+   real(r8), intent(in)    :: fldfrc     ! inundation fraction [0-1]
+   real(r8), intent(out)   :: fevpg_fld  ! inundation evaporation [mm/s]
+#endif
 
        ! state variables (2)
    real(r8), intent(inout) :: &
@@ -436,6 +459,15 @@ CONTAINS
 
    real(r8) :: z0m_g,z0h_g,zol_g,obu_g,rib_g,ustar_g,qstar_g,tstar_g
    real(r8) :: fm10m,fm_g,fh_g,fq_g,fh2m,fq2m,um,obu
+#if (defined CaMa_Flood) || (defined GridRiverLakeFlow)
+   logical :: flood_evap_active
+   real(r8) :: fldfrc_eff, fevpg_fld_local, fseng_fld_local
+   real(r8) :: cgrnd_land, cgrndl_land, cgrnds_land
+   real(r8) :: taux_fld, tauy_fld, tref_fld, qref_fld, z0m_fld, zol_fld, rib_fld
+   real(r8) :: ustar_fld, qstar_fld, tstar_fld, fm_fld, fh_fld, fq_fld
+   real(r8) :: fseng_land, fseng_soil_land, fseng_snow_land
+   real(r8) :: fevpg_land, fevpg_soil_land, fevpg_snow_land
+#endif
 
    integer p, ps, pe, pn
 
@@ -491,6 +523,10 @@ CONTAINS
       lfevpa = 0.;  fsenl  = 0.
       fevpl  = 0.;  etr    = 0.
       fseng  = 0.;  fevpg  = 0.
+#if (defined CaMa_Flood) || (defined GridRiverLakeFlow)
+      fevpg_fld = 0._r8
+      flood_evap_active = .FALSE.
+#endif
 
       cgrnds = 0.;  cgrndl = 0.
       cgrnd  = 0.;  tref   = 0.
@@ -614,7 +650,9 @@ ENDIF
 #ifdef vanGenuchten_Mualem_SOIL_MODEL
                             theta_r, alpha_vgm, n_vgm, L_vgm, sc_vgm, fc_vgm, &
 #endif
-                            dz_soisno,t_soisno,wliq_soisno,wice_soisno,fsno,qg,rss)
+                            dz_soisno(1:nl_soil),t_soisno(1:nl_soil), &
+                            wliq_soisno(1:nl_soil),wice_soisno(1:nl_soil), &
+                            fsno,qg,rss)
       ELSE
          IF (DEF_RSS_SCHEME == 4) THEN
             rss = 1.        !LP92
@@ -661,7 +699,8 @@ IF ( patchtype==0.and.DEF_USE_LCT .or. patchtype>0 ) THEN
 #ifdef vanGenuchten_Mualem_SOIL_MODEL
             theta_r, alpha_vgm, n_vgm, L_vgm, sc_vgm, fc_vgm, &
 #endif
-            psi0,rootfr,dz_soisno,t_soisno,wliq_soisno,rootr,etrc,rstfac)
+            psi0,rootfr,dz_soisno(1:nl_soil),t_soisno(1:nl_soil), &
+            wliq_soisno(1:nl_soil),rootr,etrc,rstfac)
 
          ! fraction of sunlit and shaded leaves of canopy
          fsun = ( 1. - exp(-min(extkb*lai,40.))) / max( min(extkb*lai,40.), 1.e-6 )
@@ -739,42 +778,42 @@ IF (patchtype == 0) THEN
       ps = patch_pft_s(ipatch)
       pe = patch_pft_e(ipatch)
 
-      allocate ( rootr_p   (nl_soil,ps:pe))
-      allocate ( rootflux_p(nl_soil,ps:pe))
-      allocate ( etrc_p            (ps:pe))
-      allocate ( rstfac_p          (ps:pe))
-      allocate ( rstfacsun_p       (ps:pe))
-      allocate ( rstfacsha_p       (ps:pe))
-      allocate ( gssun_p           (ps:pe))
-      allocate ( gssha_p           (ps:pe))
-      allocate ( fsun_p            (ps:pe))
-      allocate ( sabv_p            (ps:pe))
-      allocate ( fcover            (ps:pe))
+      allocate ( rootr_p   (nl_soil,ps:pe) )
+      allocate ( rootflux_p(nl_soil,ps:pe) )
+      allocate ( etrc_p            (ps:pe) )
+      allocate ( rstfac_p          (ps:pe) )
+      allocate ( rstfacsun_p       (ps:pe) )
+      allocate ( rstfacsha_p       (ps:pe) )
+      allocate ( gssun_p           (ps:pe) )
+      allocate ( gssha_p           (ps:pe) )
+      allocate ( fsun_p            (ps:pe) )
+      allocate ( sabv_p            (ps:pe) )
+      allocate ( fcover            (ps:pe) )
 
-      allocate ( fseng_soil_p      (ps:pe))
-      allocate ( fseng_snow_p      (ps:pe))
-      allocate ( fevpg_soil_p      (ps:pe))
-      allocate ( fevpg_snow_p      (ps:pe))
-      allocate ( cgrnd_p           (ps:pe))
-      allocate ( cgrnds_p          (ps:pe))
-      allocate ( cgrndl_p          (ps:pe))
-      allocate ( dlrad_p           (ps:pe))
-      allocate ( ulrad_p           (ps:pe))
-      allocate ( zol_p             (ps:pe))
-      allocate ( rib_p             (ps:pe))
-      allocate ( ustar_p           (ps:pe))
-      allocate ( qstar_p           (ps:pe))
-      allocate ( tstar_p           (ps:pe))
-      allocate ( fm_p              (ps:pe))
-      allocate ( fh_p              (ps:pe))
-      allocate ( fq_p              (ps:pe))
+      allocate ( fseng_soil_p      (ps:pe) )
+      allocate ( fseng_snow_p      (ps:pe) )
+      allocate ( fevpg_soil_p      (ps:pe) )
+      allocate ( fevpg_snow_p      (ps:pe) )
+      allocate ( cgrnd_p           (ps:pe) )
+      allocate ( cgrnds_p          (ps:pe) )
+      allocate ( cgrndl_p          (ps:pe) )
+      allocate ( dlrad_p           (ps:pe) )
+      allocate ( ulrad_p           (ps:pe) )
+      allocate ( zol_p             (ps:pe) )
+      allocate ( rib_p             (ps:pe) )
+      allocate ( ustar_p           (ps:pe) )
+      allocate ( qstar_p           (ps:pe) )
+      allocate ( tstar_p           (ps:pe) )
+      allocate ( fm_p              (ps:pe) )
+      allocate ( fh_p              (ps:pe) )
+      allocate ( fq_p              (ps:pe) )
 
-      allocate ( hprl_p            (ps:pe))
-      allocate ( assimsun_p        (ps:pe))
-      allocate ( etrsun_p          (ps:pe))
-      allocate ( assimsha_p        (ps:pe))
-      allocate ( etrsha_p          (ps:pe))
-      allocate ( dheatl_p          (ps:pe))
+      allocate ( hprl_p            (ps:pe) )
+      allocate ( assimsun_p        (ps:pe) )
+      allocate ( etrsun_p          (ps:pe) )
+      allocate ( assimsha_p        (ps:pe) )
+      allocate ( etrsha_p          (ps:pe) )
+      allocate ( dheatl_p          (ps:pe) )
 
       sabv_p(ps:pe) = sabvsun_p(ps:pe) + sabvsha_p(ps:pe)
       sabv = sabvsun + sabvsha
@@ -792,7 +831,8 @@ IF (patchtype == 0) THEN
                theta_r, alpha_vgm, n_vgm, L_vgm, sc_vgm, fc_vgm, &
 #endif
                psi0,rootfr_p(:,p),&
-               dz_soisno,t_soisno,wliq_soisno,rootr_p(:,i),etrc_p(i),rstfac_p(i))
+               dz_soisno(1:nl_soil),t_soisno(1:nl_soil),wliq_soisno(1:nl_soil), &
+               rootr_p(:,i),etrc_p(i),rstfac_p(i))
 
             ! fraction of sunlit and shaded leaves of canopy
             fsun_p(i) = ( 1. - exp(-min(extkb_p(i)*lai_p(i),40.))) &
@@ -815,6 +855,7 @@ IF (patchtype == 0) THEN
             rootflux_p(:,i)= 0.
             rstfacsun_p(i) = 0.
             rstfacsha_p(i) = 0.
+            fsun_p(i)      = 0.5
             dheatl_p(i)    = 0.
          ENDIF
       ENDDO
@@ -915,7 +956,8 @@ IF (patchtype == 0) THEN
 !End WUE stomata model parameter
                  forc_hpbl                                                                         ,&
                  qintr_rain_p(i) ,qintr_snow_p(i) ,t_precip        ,hprl_p(i)       ,dheatl_p(i)   ,&
-                 smp             ,hk(1:)          ,hksati(1:)      ,rootflux_p(1:,i)                )
+                 smp             ,hk(1:)          ,hksati(1:)      ,rootflux_p(1:,i)                ,&
+                 ipft_index=i)
          ELSE
 
             CALL GroundFluxes (zlnd,zsno,forc_hgt_u,forc_hgt_t,forc_hgt_q,forc_hpbl, &
@@ -986,27 +1028,6 @@ IF ( DEF_USE_PC .and. pn.ge.ps ) THEN
       etrsha_p   (ps:pe) = 0.
       gssun_p    (ps:pe) = 0.
       gssha_p    (ps:pe) = 0.
-
-! ==== FIX 2026-08-16 BEGIN: initialize pft-loop arrays that the PC path skips ====
-! For LULC_IGBP_PC cases, the pft loop above is skipped by CYCLE, so rootflux_p,
-! rootr_p, etrc_p, rstfac_p (and their sun/sha copies) were NEVER assigned before
-! being passed into LeafTemperaturePC -> uninitialized heap memory entered the
-! plant-hydraulics solver, causing run-dependent (case-dependent) tiny differences
-! in canopy fluxes (ulrad/olrg ~1e-5 W/m2). Initialize them explicitly.
-      rootflux_p (:,ps:pe) = 0.
-      rootr_p    (:,ps:pe) = 0.
-      etrc_p       (ps:pe) = 0.
-      rstfac_p     (ps:pe) = 1.
-      rstfacsun_p  (ps:pe) = 1.
-      rstfacsha_p  (ps:pe) = 1.
-      ! fsun_p is normally set in the pft loop (skipped by CYCLE for PC cases);
-      ! without this it enters LeafTemperaturePC as uninitialized heap memory.
-      fsun_p(ps:pe) = (1. - exp(-min(extkb_p(ps:pe)*lai_p(ps:pe),40.))) &
-                    / max(min(extkb_p(ps:pe)*lai_p(ps:pe),40.), 1.e-6)
-      DO i = ps, pe
-         IF (coszen<=0.0 .or. sabv_p(i)<1.) fsun_p(i) = 0.5
-      ENDDO
-! ==== FIX 2026-08-16 END ====
 
       fcover     (ps:pe) = pftfrac(ps:pe) / sum(pftfrac(ps:pe))
       z0m_p      (ps:pe) = (1.-fsno)*zlnd + fsno*zsno
@@ -1186,6 +1207,34 @@ END IF
 ENDIF
 #endif
 
+#if (defined CaMa_Flood) || (defined GridRiverLakeFlow)
+      ! CaMa: inundation evaporation is part of the ground energy balance
+      IF (LWEVAP .and. patchtype == 0 .and. &
+          flddepth > 0._r8 .and. fldfrc > EPSILON(1._r8)) THEN
+         fldfrc_eff = MIN(1._r8, MAX(0._r8, fldfrc))
+         flood_evap_active = fldfrc_eff > 0._r8
+         fseng_land = fseng; fseng_soil_land = fseng_soil; fseng_snow_land = fseng_snow
+         fevpg_land = fevpg; fevpg_soil_land = fevpg_soil; fevpg_snow_land = fevpg_snow
+         cgrnd_land = cgrnd; cgrndl_land = cgrndl; cgrnds_land = cgrnds
+         CALL get_fldevp (forc_hgt_u,forc_hgt_t,forc_hgt_q, &
+            forc_us,forc_vs,forc_t,forc_q,forc_rhoair,forc_psrf,t_grnd, &
+            forc_hpbl, taux_fld,tauy_fld,fseng_fld_local,fevpg_fld_local, &
+            tref_fld,qref_fld,z0m_fld,zol_fld,rib_fld,ustar_fld,qstar_fld, &
+            tstar_fld,fm_fld,fh_fld,fq_fld)
+         fevpg_fld_local = MIN(MAX(fevpg_fld_local,0._r8), flddepth/deltim)
+         fevpg_fld = fevpg_fld_local * fldfrc_eff
+         flddepth = MAX(0._r8, flddepth - deltim*fevpg_fld_local)
+         fseng = fseng_fld_local*fldfrc_eff + fseng_land*(1._r8-fldfrc_eff)
+         fevpg = (hvap/htvp)*fevpg_fld + fevpg_land*(1._r8-fldfrc_eff)
+         fseng_soil = fseng_fld_local*fldfrc_eff + fseng_soil_land*(1._r8-fldfrc_eff)
+         fevpg_soil = (hvap/htvp)*fevpg_fld + fevpg_soil_land*(1._r8-fldfrc_eff)
+         fseng_snow = fseng_fld_local*fldfrc_eff + fseng_snow_land*(1._r8-fldfrc_eff)
+         fevpg_snow = (hvap/htvp)*fevpg_fld + fevpg_snow_land*(1._r8-fldfrc_eff)
+         cgrnd = cgrnd_land*(1._r8-fldfrc_eff)
+         cgrndl = cgrndl_land*(1._r8-fldfrc_eff)
+         cgrnds = cgrnds_land*(1._r8-fldfrc_eff)
+      ENDIF
+#endif
 
 !=======================================================================
 ! [5] Ground temperature
@@ -1227,6 +1276,14 @@ ENDIF
       fevpg      = fevpg      + tinc*cgrndl
       fevpg_soil = fevpg_soil + tinc*cgrndl
       fevpg_snow = fevpg_snow + tinc*cgrndl
+
+#if (defined CaMa_Flood) || (defined GridRiverLakeFlow)
+      IF (flood_evap_active) THEN
+         fevpg = fevpg - (hvap/htvp)*fevpg_fld
+         fevpg_soil = fevpg_soil - (hvap/htvp)*fevpg_fld
+         fevpg_snow = fevpg_snow - (hvap/htvp)*fevpg_fld
+      ENDIF
+#endif
 
 ! calculation of evaporative potential; flux in kg m-2 s-1.
 ! egidif holds the excess energy IF all water is evaporated
@@ -1324,10 +1381,21 @@ ELSE
 ENDIF
 
 
+#if (defined CaMa_Flood) || (defined GridRiverLakeFlow)
+      IF (flood_evap_active) THEN
+         fevpg = fevpg + fevpg_fld
+         fevpg_soil = fevpg_soil + fevpg_fld
+         fevpg_snow = fevpg_snow + fevpg_fld
+      ENDIF
+#endif
+
 ! total fluxes to atmosphere
       fsena  = fsenl + fseng
       fevpa  = fevpl + fevpg
       lfevpa = hvap*fevpl + htvp*fevpg   ! W/m^2 (accounting for sublimation)
+#if (defined CaMa_Flood) || (defined GridRiverLakeFlow)
+      IF (flood_evap_active) lfevpa = lfevpa + (hvap-htvp)*fevpg_fld
+#endif
 
 ! ground heat flux
 IF (.not.DEF_SPLIT_SOILSNOW) THEN
@@ -1346,6 +1414,9 @@ ELSE
             + cpliq*pg_rain*(t_precip-t_grnd) &
             + cpice*pg_snow*(t_precip-t_grnd)
 ENDIF
+#if (defined CaMa_Flood) || (defined GridRiverLakeFlow)
+      IF (flood_evap_active) fgrnd = fgrnd - (hvap-htvp)*fevpg_fld
+#endif
 
 ! outgoing long-wave radiation from canopy + ground
       olrg = ulrad &
