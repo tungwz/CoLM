@@ -249,7 +249,7 @@ SUBROUTINE CoLMDRIVER (idate,deltim,dolai,doalb,dosst,oro)
 
           ! URBAN PARAMETERS
             froof(u)        ,flake(u)        ,hroof(u)        ,hroof_max(u)    ,&
-            hroof_eff(u)    ,hroof_std(u)    ,rur_b(u)        ,hlr(u)          ,&
+            hroof_002(u)    ,hroof_std(u)    ,rur_b(u)        ,hlr(u)          ,&
             fgper(u)        ,em_roof(u)      ,em_wall(u)      ,em_gimp(u)      ,&
             em_gper(u)      ,cv_roof(:,u)    ,cv_wall(:,u)    ,cv_gimp(:,u)    ,&
             tk_roof(:,u)    ,tk_wall(:,u)    ,tk_gimp(:,u)    ,z_roof(:,u)     ,&
@@ -370,7 +370,8 @@ SUBROUTINE CoLMDRIVER (idate,deltim,dolai,doalb,dosst,oro)
             emis(i)         ,z0m(i)          ,zol(i)          ,rib(i)          ,&
             ustar(i)        ,qstar(i)        ,tstar(i)        ,fm(i)           ,&
             fh(i)           ,fq(i)           ,forc_hpbl(i)    ,z0mu(u)         ,&
-            displau(u)      ,displa(i)                                          )
+            displau(u)      ,displa(i)       ,tafu3(u)        ,ktop(u)         ,&
+            utop(u)         ,z0h_urb(u)      ,z0q_urb(u)                        )
             rsub(i) = rnof(i) - rsur(i)
          ENDIF
 

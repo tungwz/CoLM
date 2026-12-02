@@ -968,6 +968,21 @@ ENDIF
             a_tafu, file_hist, 'f_tafu', itime_in_file, sumarea_urb, filter_urb, &
             'temperature of outer building [K]','kelvin')
 
+         ! temperature of outer building [K]
+         CALL write_history_variable_urb_2d ( DEF_hist_vars%tafu3, &
+            a_tafu3, file_hist, 'f_tafu3', itime_in_file, sumarea_urb, filter_urb, &
+            'temperature of outer building [K]','kelvin')
+
+         ! temperature of outer building [K]
+         CALL write_history_variable_urb_2d ( DEF_hist_vars%ktop, &
+            a_ktop, file_hist, 'f_ktop', itime_in_file, sumarea_urb, filter_urb, &
+            'temperature of outer building [K]','kelvin')
+
+         ! temperature of outer building [K]
+         CALL write_history_variable_urb_2d ( DEF_hist_vars%utop, &
+            a_utop, file_hist, 'f_utop', itime_in_file, sumarea_urb, filter_urb, &
+            'temperature of outer building [K]','kelvin')
+
          ! temperature of building roof [K]
          CALL write_history_variable_urb_2d ( DEF_hist_vars%t_roof, &
             a_troof, file_hist, 'f_t_roof', itime_in_file, sumarea_urb, filter_urb, &
@@ -982,6 +997,14 @@ ENDIF
          CALL write_history_variable_urb_2d ( DEF_hist_vars%z0mu, &
             a_z0mu, file_hist, 'f_z0mu', itime_in_file, sumarea_urb, filter_urb, &
             'roughness length for urban building only [m]','m')
+
+         CALL write_history_variable_urb_2d ( DEF_hist_vars%z0h, &
+            a_z0h, file_hist, 'f_z0h', itime_in_file, sumarea_urb, filter_urb, &
+            'urban canopy roughness length for sensible heat','m')
+
+         CALL write_history_variable_urb_2d ( DEF_hist_vars%z0q, &
+            a_z0q, file_hist, 'f_z0q', itime_in_file, sumarea_urb, filter_urb, &
+            'urban canopy roughness length for moisture','m')
 
          ! displacement height for urban building [m]
          CALL write_history_variable_urb_2d ( DEF_hist_vars%displau, &

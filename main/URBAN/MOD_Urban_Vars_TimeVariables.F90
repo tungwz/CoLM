@@ -98,12 +98,17 @@ MODULE MOD_Urban_Vars_TimeVariables
    real(r8), allocatable :: t_roof         (:) !temperature of roof [K]
    real(r8), allocatable :: t_wall         (:) !temperature of wall [K]
    real(r8), allocatable :: tafu           (:) !temperature of outer building [K]
+   real(r8), allocatable :: tafu3          (:) !temperature of outer building [K]
+   real(r8), allocatable :: ktop           (:) !temperature of outer building [K]
+   real(r8), allocatable :: utop           (:) !temperature of outer building [K]
 
    real(r8), allocatable :: urb_green      (:) !fractional of green leaf in urban patch [-]
    real(r8), allocatable :: urb_lai        (:) !urban tree LAI [m2/m2]
    real(r8), allocatable :: urb_sai        (:) !urban tree SAI [m2/m2]
 
    real(r8), allocatable :: z0mu           (:) !roughness length for urban building only [m]
+   real(r8), allocatable :: z0h_urb        (:) !urban canopy roughness length for sensible heat [m]
+   real(r8), allocatable :: z0q_urb        (:) !urban canopy roughness length for moisture [m]
    real(r8), allocatable :: displau        (:) !displacement height for urban building   [m]
 ! PUBLIC MEMBER FUNCTIONS:
    PUBLIC :: allocate_UrbanTimeVariables
@@ -206,12 +211,17 @@ CONTAINS
             allocate (t_roof                        (numurban))
             allocate (t_wall                        (numurban))
             allocate (tafu                          (numurban))
+            allocate (tafu3                         (numurban))
+            allocate (ktop                          (numurban))
+            allocate (utop                          (numurban))
 
             allocate (urb_green                     (numurban))
             allocate (urb_lai                       (numurban))
             allocate (urb_sai                       (numurban))
 
             allocate (z0mu                          (numurban))
+            allocate (z0h_urb                       (numurban))
+            allocate (z0q_urb                       (numurban))
             allocate (displau                       (numurban))
          ENDIF
       ENDIF
@@ -496,12 +506,17 @@ CONTAINS
             deallocate (t_roof       )
             deallocate (t_wall       )
             deallocate (tafu         )
+            deallocate (tafu3        )
+            deallocate (ktop         )
+            deallocate (utop         )
 
             deallocate (urb_green    )
             deallocate (urb_lai      )
             deallocate (urb_sai      )
 
             deallocate (z0mu         )
+            deallocate (z0h_urb      )
+            deallocate (z0q_urb      )
             deallocate (displau      )
          ENDIF
       ENDIF

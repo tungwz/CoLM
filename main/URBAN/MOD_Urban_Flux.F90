@@ -94,7 +94,7 @@ CONTAINS
          qm             ,psrf           ,rhoair         ,Fhac           ,&
          Fwst           ,Fach           ,vehc           ,meta           ,&
          ! Urban parameters
-         hroof          ,hroof_max      ,hroof_eff      ,hroof_std      ,&
+         hroof          ,hroof_max      ,hroof_002      ,hroof_std      ,&
          rur_b          ,hlr            ,nurb           ,fcover         ,&
          ! Status of surface
          z0h_g          ,obug           ,ustarg         ,zlnd           ,&
@@ -113,7 +113,8 @@ CONTAINS
          tref           ,qref           ,z0m            ,zol            ,&
          rib            ,ustar          ,qstar          ,tstar          ,&
          fm             ,fh             ,fq             ,tafu           ,&
-         z0mu           ,displau        ,displa                          )
+         z0mu           ,displau        ,displa         ,tafu3          ,&
+         ktop           ,utop           ,z0h            ,z0q             )
 
 !=======================================================================
    USE MOD_Precision
@@ -160,7 +161,7 @@ CONTAINS
         hroof,        &! average building height [m]
         hroof_std,    &!
         hroof_max,    &!
-        hroof_eff,    &!
+        hroof_002,    &!
         rur_b,        &!
         hlr,          &! average building height to their side length [-]
         fcover(0:4)    ! coverage of aboveground urban components [-]
@@ -223,7 +224,6 @@ CONTAINS
         tref,         &! 2 m height air temperature [kelvin]
         qref,         &! 2 m height air humidity [kg/kg]
 
-        z0m,          &! effective roughness [m]
         zol,          &! dimensionless height (z/L) used in Monin-Obukhov theory
         rib,          &! bulk Richardson number in surface layer
         ustar,        &! friction velocity [m/s]
@@ -231,11 +231,19 @@ CONTAINS
         qstar,        &! moisture scaling parameter
         fm,           &! integral of profile function for momentum
         fh,           &! integral of profile function for heat
-        fq,           &! integral of profile function for moisture
+        fq             ! integral of profile function for moisture
+
+   real(r8), intent(out) :: &
+        z0m,          &! effective roughness [m]
         tafu,         &! effective urban air temperature (2nd layer, walls)
+        tafu3,        &
         displa,       &
         z0mu,         &
-        displau
+        displau,      &
+        ktop,         &
+        utop,         &
+        z0h,          &
+        z0q
 
 !-------------------------- Local Variables ----------------------------
    integer :: &
@@ -282,8 +290,8 @@ CONTAINS
         hu_,          &! adjusted observational height of wind [m]
         ht_,          &! adjusted observational height of temperature [m]
         hq_,          &! adjusted observational height of humidity [m]
-        ktop,         &! K value at a specific height
-        utop,         &! u value at a specific height
+        !ktop,         &! K value at a specific height
+        !utop,         &! u value at a specific height
         fht,          &! integral of profile function for heat at the top layer
         fqt,          &! integral of profile function for moisture at the top layer
         fmtop,        &! fm value at a specific height
@@ -291,8 +299,6 @@ CONTAINS
         !displa,       &! displacement height for urban
         !displau,      &! displacement height for urban building
         !z0mu,         &! roughness length for urban building only
-        z0h,          &! roughness length for sensible heat
-        z0q,          &! roughness length for latent heat
         tg,           &! ground temperature
         qg             ! ground specific humidity
 
@@ -362,8 +368,8 @@ CONTAINS
    real(r8) aQ, bQ, cQ, Lahe
    real(r8) fwet_roof, fwet_roof_, fwet_gimp, fwet_gimp_, rss_
    real(r8) fwetfac
-   real(r8) X_kanda, Y_kanda
-   real(r8) displa_mac, z0m_mac, displau_mac, z0mu_mac, hroof_
+   real(r8) X_kanda, Y_kanda, kanda_scale, kanda_height_limit
+   real(r8) displa_mac, z0m_mac, displau_mac, z0mu_mac, hroof_, hroof_eff
 
 !-----------------------------------------------------------------------
 
@@ -471,6 +477,12 @@ CONTAINS
 ! calculate z0m and displa
 !-----------------------------------------------------------------------
 
+      IF (DEF_URBAN_HT_CANOPY==1) THEN
+         hroof_eff = hroof + hroof_std
+      ELSE IF (DEF_URBAN_HT_CANOPY == 2) THEN
+         hroof_eff = hroof_002
+      ENDIF
+
       ! Macdonald et al., 1998, Eq. (23), A=4.43
       displau_mac = hroof * (1 + 4.43**(-fcover(0))*(fcover(0) - 1))
       fai         = 4/PI*hlr*fcover(0)
@@ -489,6 +501,7 @@ CONTAINS
          IF (X_kanda > 1) X_kanda = 1
 
          displau = hroof_max*(-0.17*X_kanda**2 + (1.29*fcover(0)**0.36 + 0.17)*X_kanda)
+         !displau = min(0.9*hroof_eff, displau)
       ELSE IF (DEF_URBAN_Z0_SCHEME == 3) THEN
          displau = hroof_eff * (1 + 4.43**(-fcover(0))*(fcover(0) - 1))
          z0mu = (hroof_eff - displau)*exp(-RUR_B**(-0.5))
@@ -509,8 +522,10 @@ CONTAINS
       displa  = displau
       !displau = max(hroof/2., displau)
 
-      IF (DEF_URBAN_Z0_SCHEME /= 1) THEN
+      IF (DEF_URBAN_Z0_SCHEME==3 .or. DEF_URBAN_Z0_SCHEME==4) THEN
          hroof_ = hroof_eff
+      ELSE IF (DEF_URBAN_Z0_SCHEME == 2) THEN
+         hroof_ = hroof_max
       ELSE
          hroof_ = hroof
       ENDIF
@@ -859,6 +874,7 @@ CONTAINS
 #endif
 
       tafu = taf(2)
+      tafu3= taf(3)
 
 !-----------------------------------------------------------------------
 ! wind stresses
@@ -917,7 +933,7 @@ CONTAINS
          rstfac         ,Fhac           ,Fwst           ,Fach           ,&
          vehc           ,meta                                           ,&
          ! Urban and vegetation parameters
-         hroof          ,hroof_max      ,hroof_eff      ,hroof_std      ,&
+         hroof          ,hroof_max      ,hroof_002      ,hroof_std      ,&
          rur_b          ,hlr            ,nurb           ,fcover         ,&
          ewall          ,egimp          ,egper          ,ev             ,&
          htop           ,hbot           ,lai            ,sai            ,&
@@ -951,7 +967,8 @@ CONTAINS
          tref           ,qref           ,z0m            ,zol            ,&
          rib            ,ustar          ,qstar          ,tstar          ,&
          fm             ,fh             ,fq             ,tafu           ,&
-         z0mu           ,displau        ,displa                          )
+         z0mu           ,displau        ,displa         ,tafu3          ,&
+         ktop           ,utop           ,z0h            ,z0q             )
 
 !=======================================================================
 
@@ -1008,7 +1025,7 @@ CONTAINS
    real(r8), intent(in) :: &
         hroof,        &! average building height [m]
         hroof_max,    &!
-        hroof_eff,    &!
+        hroof_002,    &!
         hroof_std,    &!
         rur_b,        &!
         hlr,          &! average building height to their side length [-]
@@ -1145,7 +1162,6 @@ CONTAINS
         lout           ! out-going longwave radiation [W/m2]
 
    real(r8), intent(inout) :: &
-        z0m,          &! effective roughness [m]
         zol,          &! dimensionless height (z/L) used in Monin-Obukhov theory
         rib,          &! bulk Richardson number in surface layer
         ustar,        &! friction velocity [m/s]
@@ -1153,11 +1169,19 @@ CONTAINS
         qstar,        &! moisture scaling parameter
         fm,           &! integral of profile function for momentum
         fh,           &! integral of profile function for heat
-        fq,           &! integral of profile function for moisture
+        fq             ! integral of profile function for moisture
+
+   real(r8), intent(out) :: &
+        z0m,          &! effective roughness [m]
         tafu,         &! effective urban air temperature (2nd layer, walls)
+        tafu3,        &
         displa,       &
         z0mu,         &
-        displau
+        displau,      &
+        ktop,         &
+        utop,         &
+        z0h,          &
+        z0q
 
 !-----------------------Local Variables---------------------------------
 ! assign iteration parameters
@@ -1174,8 +1198,6 @@ CONTAINS
         zii,          &! convective boundary layer height [m]
         z0mv,         &! roughness length of vegetation only, momentum [m]
         !z0mu,         &! roughness length of building only, momentum [m]
-        z0h,          &! roughness length, sensible heat [m]
-        z0q,          &! roughness length, latent heat [m]
         zeta,         &! dimensionless height used in Monin-Obukhov theory
         beta,         &! coefficient of convective velocity [-]
         wc,           &! convective velocity [m/s]
@@ -1237,8 +1259,8 @@ CONTAINS
         hu_,          &! adjusted observational height of wind [m]
         ht_,          &! adjusted observational height of temperature [m]
         hq_,          &! adjusted observational height of humidity [m]
-        ktop,         &! K value at a specific height
-        utop,         &! u value at a specific height
+        !ktop,         &! K value at a specific height
+        !utop,         &! u value at a specific height
         fht,          &! integral of profile function for heat at the top layer
         fqt,          &! integral of profile function for moisture at the top layer
         fmtop,        &! fm value at a specific height
@@ -1330,8 +1352,8 @@ CONTAINS
    real(r8) fwet_roof, fwet_roof_, fwet_gimp, fwet_gimp_, rss_, rs_, etr_
    real(r8) fwetfac, lambda
    real(r8) cgw_imp, cgw_per
-   real(r8) X_kanda, Y_kanda
-   real(r8) z0m_mac, z0mu_mac, displa_mac, displau_mac, hroof_
+   real(r8) X_kanda, Y_kanda, kanda_scale, kanda_height_limit
+   real(r8) z0m_mac, z0mu_mac, displa_mac, displau_mac, hroof_, hroof_eff
 
    ! for interface
    real(r8) o3coefv, o3coefg, assim_RuBP, assim_Rubisco, ci, vpd, gammas
@@ -1490,16 +1512,22 @@ CONTAINS
       faiv        = fc(3)*(1. - exp(-0.5*lsai))
       lambda      = fcover(0) + faiv*htop/hroof
       displa_mac  = hroof * (1 + 4.43**(-lambda)*(lambda - 1))
-      displa_mac  = min(0.95*hroof, displa_mac)
       z0m_mac     = (hroof - displa_mac) * &
                     exp( -(0.5*1.2/vonkar/vonkar*(1-displa_mac/hroof)*(fai+faiv*htop/hroof))**(-0.5) )
 
+      IF (DEF_URBAN_HT_CANOPY==1) THEN
+         hroof_eff = hroof + hroof_std
+      ELSE IF (DEF_URBAN_HT_CANOPY == 2) THEN
+         hroof_eff = hroof_002
+      ENDIF
+
       IF (DEF_URBAN_Z0_SCHEME == 1) THEN
          displau = displau_mac
-         displa  = displa_mac
+         z0mu    = z0mu_mac
+         displa  = min(0.95*hroof, displa_mac)
+         z0m     = (hroof - displa) * &
+                   exp( -(0.5*1.2/vonkar/vonkar*(1-displa/hroof)*(fai+faiv*htop/hroof))**(-0.5) )
 
-         z0mu = z0mu_mac
-         z0m  = z0m_mac
       ELSE IF (DEF_URBAN_Z0_SCHEME == 2) THEN
          Y_kanda = fcover(0)*hroof_std/hroof
          z0mu    = z0mu_mac*(20.21*Y_kanda**2 - 0.77*Y_kanda + 0.71)
@@ -1510,8 +1538,9 @@ CONTAINS
 
          displau = hroof_max*(-0.17*X_kanda**2 + (1.29*fcover(0)**0.36 + 0.17)*X_kanda)
          displa  = hroof_max*(-0.17*X_kanda**2 + (1.29*fcover(0)**0.36 + 0.17)*X_kanda)
-         displa  = min(0.95*hroof_eff, displa)
-         displau = displa
+         !displau = min(0.9*hroof_eff, displau)
+         !displa  = min(0.9*hroof_eff, displa )
+
       ELSE IF (DEF_URBAN_Z0_SCHEME == 3) THEN
 
          lambda = fcover(0) + faiv*htop/hroof_eff
@@ -1535,13 +1564,16 @@ CONTAINS
 
       ! to compare z0 of urban and only the surface
       ! maximum assumption
-      IF (DEF_URBAN_Z0_SCHEME /= 1) THEN
+      IF (DEF_URBAN_Z0_SCHEME==3 .or. DEF_URBAN_Z0_SCHEME==4) THEN
          hroof_ = hroof_eff
+      ELSE IF (DEF_URBAN_Z0_SCHEME == 2) THEN
+         hroof_ = hroof_max
       ELSE
          hroof_ = hroof
       ENDIF
 
       IF (z0m < z0mg) z0m = z0mg
+
       IF (displa >= hroof_-z0mg) displa = hroof_-z0mg
 
       ! minimum building displa limit
@@ -2523,6 +2555,7 @@ ENDIF
       lveg  = lveg  + dlveg
 
       tafu = taf(2)
+      tafu3= taf(3)
 
 !-----------------------------------------------------------------------
 ! wind stresses

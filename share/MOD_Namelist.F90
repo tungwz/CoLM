@@ -331,6 +331,7 @@ MODULE MOD_Namelist
    !   3. Liu, 2025
    !   4. Effective Macdonald
    integer :: DEF_URBAN_Z0_SCHEME = 1
+   integer :: DEF_URBAN_HT_CANOPY = 1
 
    logical :: DEF_URBAN_ONLY        = .false.
    logical :: DEF_URBAN_RUN         = .false.
@@ -732,9 +733,14 @@ MODULE MOD_Namelist
       logical :: vehc                             = .true.
       logical :: t_room                           = .true.
       logical :: tafu                             = .true.
+      logical :: tafu3                            = .true.
+      logical :: ktop                             = .true.
+      logical :: utop                             = .true.
       logical :: t_roof                           = .true.
       logical :: t_wall                           = .true.
       logical :: z0mu                             = .true.
+      logical :: z0h                              = .true.
+      logical :: z0q                              = .true.
       logical :: displau                          = .true.
 
       logical :: assimsun                         = .true.
@@ -1342,6 +1348,7 @@ CONTAINS
 
       DEF_URBAN_type_scheme,                  &
       DEF_URBAN_Z0_SCHEME,                    &
+      DEF_URBAN_HT_CANOPY,                    &
       DEF_URBAN_ONLY,                         &
       DEF_URBAN_RUN,                          & !add by hua yuan, open urban model or not
       DEF_URBAN_BEM,                          & !add by hua yuan, open urban BEM model or not
@@ -2145,6 +2152,7 @@ ENDIF
 
       CALL mpi_bcast (DEF_URBAN_type_scheme                  ,1   ,mpi_integer   ,p_address_master ,p_comm_glb ,p_err)
       CALL mpi_bcast (DEF_URBAN_Z0_SCHEME                    ,1   ,mpi_integer   ,p_address_master ,p_comm_glb ,p_err)
+      CALL mpi_bcast (DEF_URBAN_HT_CANOPY                    ,1   ,mpi_integer   ,p_address_master ,p_comm_glb ,p_err)
       ! 05/2023, added by yuan
       CALL mpi_bcast (DEF_URBAN_ONLY                         ,1   ,mpi_logical   ,p_address_master ,p_comm_glb ,p_err)
       CALL mpi_bcast (DEF_URBAN_RUN                          ,1   ,mpi_logical   ,p_address_master ,p_comm_glb ,p_err)
@@ -2574,9 +2582,14 @@ ENDIF
       CALL sync_hist_vars_one (DEF_hist_vars%vehc        , set_defaults)
       CALL sync_hist_vars_one (DEF_hist_vars%t_room      , set_defaults)
       CALL sync_hist_vars_one (DEF_hist_vars%tafu        , set_defaults)
+      CALL sync_hist_vars_one (DEF_hist_vars%tafu3       , set_defaults)
+      CALL sync_hist_vars_one (DEF_hist_vars%ktop        , set_defaults)
+      CALL sync_hist_vars_one (DEF_hist_vars%utop        , set_defaults)
       CALL sync_hist_vars_one (DEF_hist_vars%t_roof      , set_defaults)
       CALL sync_hist_vars_one (DEF_hist_vars%t_wall      , set_defaults)
       CALL sync_hist_vars_one (DEF_hist_vars%z0mu        , set_defaults)
+      CALL sync_hist_vars_one (DEF_hist_vars%z0h         , set_defaults)
+      CALL sync_hist_vars_one (DEF_hist_vars%z0q         , set_defaults)
       CALL sync_hist_vars_one (DEF_hist_vars%displau     , set_defaults)
 #endif
       CALL sync_hist_vars_one (DEF_hist_vars%assimsun    , set_defaults)

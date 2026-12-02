@@ -40,7 +40,7 @@ CONTAINS
         patchlonr                                                      ,&
         ! surface parameters
         froof          ,flake          ,hroof          ,hroof_max      ,&
-        hroof_eff      ,hroof_std      ,rur_b          ,hlr            ,&
+        hroof_002      ,hroof_std      ,rur_b          ,hlr            ,&
         fgper          ,pondmx         ,eroof          ,ewall          ,&
         egimp          ,egper          ,trsmx0         ,zlnd           ,&
         zsno           ,capr           ,cnfac          ,vf_quartz      ,&
@@ -81,7 +81,7 @@ CONTAINS
         lake_icefrac   ,savedtke1      ,lveg           ,tleaf          ,&
         ldew           ,ldew_rain      ,ldew_snow      ,fwet_snow      ,&
         troom          ,troof_inner    ,twsun_inner    ,twsha_inner    ,&
-        troommax       ,troommin       ,tafu                           ,&
+        troommax       ,troommin       ,tafu           ,tafu3          ,&
 
 ! SNICAR model variables
         snofrz         ,sabg_lyr                                       ,&
@@ -106,7 +106,8 @@ CONTAINS
         z0m            ,zol            ,rib            ,ustar          ,&
         qstar          ,tstar          ,fm             ,fh             ,&
         fq             ,hpbl           ,z0mu           ,displau        ,&
-        displa                                                          )
+        displa         ,ktop           ,utop           ,z0h            ,&
+        z0q                                                             )
 
 
    USE MOD_Precision
@@ -190,7 +191,7 @@ CONTAINS
         flake                          ,&! urban lake fractional cover [-]
         hroof                          ,&! average building height [m]
         hroof_max                      ,&
-        hroof_eff                      ,&
+        hroof_002                      ,&
         hroof_std                      ,&
         rur_b                          ,&
          hlr                            ,&! average building height to their side length [-]
@@ -343,6 +344,7 @@ CONTAINS
         troommax                       ,&! maximum temperature of inner building
         troommin                       ,&! minimum temperature of inner building
         tafu                           ,&! temperature of outer building
+        tafu3                          ,&
         Fahe                           ,&! flux from metabolic and vehicle
         Fhah                           ,&! flux from heating
         Fhac                           ,&! flux from heat or cool AC
@@ -432,8 +434,12 @@ CONTAINS
         fh                             ,&! integral of profile function for heat
         fq                             ,&! integral of profile function for moisture
         displa                         ,&
+        z0h                            ,&! urban canopy roughness length for sensible heat [m]
+        z0q                            ,&! urban canopy roughness length for moisture [m]
         z0mu                           ,&
-        displau
+        displau                        ,&
+        ktop                           ,&
+        utop
 
 ! SNICAR model variables
    real(r8), intent(in)  :: sabg_lyr(lbp:1) !snow layer absorption
@@ -598,7 +604,7 @@ CONTAINS
       ustar  = 0.;  qstar  = 0.
       tstar  = 0.;  rootr  = 0.
       displa = 0.;  displau= 0.
-      displau= 0.;
+      ktop   = 0.;  utop   = 0.
 
       dheatl = 0.
 
@@ -881,7 +887,7 @@ CONTAINS
             rstfac         ,Fhac           ,Fwst           ,Fach           ,&
             vehc           ,meta                                           ,&
             ! urban and vegetation parameters
-            hroof          ,hroof_max      ,hroof_eff      ,hroof_std      ,&
+            hroof          ,hroof_max      ,hroof_002      ,hroof_std      ,&
             rur_b          ,hlr            ,nurb           ,fcover         ,&
             ewall          ,egimp          ,egper          ,ev             ,&
             htop           ,hbot           ,lai            ,sai            ,&
@@ -915,7 +921,8 @@ CONTAINS
             tref           ,qref           ,z0m            ,zol            ,&
             rib            ,ustar          ,qstar          ,tstar          ,&
             fm             ,fh             ,fq             ,tafu           ,&
-            z0mu           ,displau        ,displa                          )
+            z0mu           ,displau        ,displa         ,tafu3          ,&
+            ktop           ,utop           ,z0h            ,z0q             )
       ELSE
 
          nurb = 2
@@ -930,7 +937,7 @@ CONTAINS
             forc_q         ,forc_psrf      ,forc_rhoair    ,Fhac           ,&
             Fwst           ,Fach           ,vehc           ,meta           ,&
             ! surface parameters
-            hroof          ,hroof_max      ,hroof_eff      ,hroof_std      ,&
+            hroof          ,hroof_max      ,hroof_002      ,hroof_std      ,&
             rur_b          ,hlr            ,nurb           ,fcover         ,&
             ! surface status
             z0h_g          ,obu_g          ,ustar_g        ,zlnd           ,&
@@ -949,7 +956,8 @@ CONTAINS
             tref           ,qref           ,z0m            ,zol            ,&
             rib            ,ustar          ,qstar          ,tstar          ,&
             fm             ,fh             ,fq             ,tafu           ,&
-            z0mu           ,displau        ,displa                          )
+            z0mu           ,displau        ,displa         ,tafu3          ,&
+            ktop           ,utop           ,z0h            ,z0q             )
 
          !TODO: check
          tleaf     = forc_t

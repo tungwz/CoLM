@@ -65,7 +65,7 @@
 
          ! urban and lake depth
            froof        ,flake        ,hroof        ,hroof_max    ,&
-           hroof_eff    ,hroof_std    ,rur_b        ,hlr          ,&
+           hroof_002    ,hroof_std    ,rur_b        ,hlr          ,&
            fgper        ,em_roof      ,em_wall      ,em_gimp      ,&
            em_gper      ,cv_roof      ,cv_wall      ,cv_gimp      ,&
            tk_roof      ,tk_wall      ,tk_gimp      ,z_roof       ,&
@@ -175,7 +175,8 @@
            emis         ,z0m          ,zol          ,rib          ,&
            ustar        ,qstar        ,tstar        ,fm           ,&
            fh           ,fq           ,hpbl         ,z0mu         ,&
-           displau      ,displa                                    )
+           displau      ,displa       ,tafu3        ,ktop         ,&
+           utop         ,z0h          ,z0q                         )
 
    USE MOD_Precision
    USE MOD_Vars_Global
@@ -234,7 +235,7 @@
         flake                 ,&! lake fraction to ground area [-]
         hroof                 ,&! average building height [m]
         hroof_max             ,&
-        hroof_eff             ,&
+        hroof_002             ,&
         hroof_std             ,&
         rur_b                 ,&
         hlr                   ,&! average building height to their side length [-]
@@ -473,6 +474,9 @@
         t_roommax             ,&! maximum temperature of inner room [K]
         t_roommin             ,&! minimum temperature of inner room [K]
         tafu                  ,&! temperature of outer building [K]
+        tafu3                 ,&
+        ktop                  ,&
+        utop                  ,&
         Fhac                  ,&! sensible flux from heat or cool AC [W/m2]
         Fwst                  ,&! waste heat flux from heat or cool AC [W/m2]
         Fach                  ,&! flux from inner and outer air exchange [W/m2]
@@ -583,6 +587,8 @@
         fh                    ,&! integral of profile function for heat
         fq                    ,&! integral of profile function for moisture
         displa                ,&
+        z0h                   ,&! urban canopy roughness length for sensible heat [m]
+        z0q                   ,&! urban canopy roughness length for moisture [m]
         z0mu                  ,&
         displau
 
@@ -987,7 +993,7 @@
          patchlonr                                                                      ,&
          ! GROUND PARAMETERS
          froof              ,flake              ,hroof              ,hroof_max          ,&
-         hroof_eff          ,hroof_std          ,rur_b              ,hlr                ,&
+         hroof_002          ,hroof_std          ,rur_b              ,hlr                ,&
          fgper              ,pondmx             ,em_roof            ,em_wall            ,&
          em_gimp            ,em_gper            ,trsmx0             ,zlnd               ,&
          zsno               ,capr               ,cnfac              ,vf_quartz          ,&
@@ -1027,7 +1033,7 @@
          lake_icefrac(:)    ,savedtke1          ,lveg               ,tleaf              ,&
          ldew               ,ldew_rain          ,ldew_snow          ,fwet_snow          ,&
          t_room             ,troof_inner        ,twsun_inner        ,twsha_inner        ,&
-         t_roommax          ,t_roommin          ,tafu                                   ,&
+         t_roommax          ,t_roommin          ,tafu               ,tafu3              ,&
 
 ! SNICAR model variables
          snofrz(lbsn:0)     ,sabg_lyr(lbp:1)                                            ,&
@@ -1052,7 +1058,8 @@
          z0m                ,zol                ,rib                ,ustar              ,&
          qstar              ,tstar              ,fm                 ,fh                 ,&
          fq                 ,hpbl               ,z0mu               ,displau            ,&
-         displa                                                                          )
+         displa             ,ktop               ,utop               ,z0h                ,&
+         z0q                                                                             )
 
 !----------------------------------------------------------------------
 ! [5] Urban hydrology

@@ -132,7 +132,7 @@ MODULE MOD_SingleSrfdata
    real(r8) :: SITE_froof
    real(r8) :: SITE_hroof
    real(r8) :: SITE_hroof_max
-   real(r8) :: SITE_hroof_eff
+   real(r8) :: SITE_hroof_002
    real(r8) :: SITE_hroof_std
    real(r8) :: SITE_rur_b
    real(r8) :: SITE_fgimp
@@ -1824,9 +1824,9 @@ ENDIF
             CALL ncio_read_serial (fsrfdata, 'maximum_building_height', SITE_hroof_max  )
          ENDIF
 
-         u_site_hroof = readflag .and. ncio_var_exist(fsrfdata,'effective_building_height',readflag)
+         u_site_hroof = readflag .and. ncio_var_exist(fsrfdata,'effective_building_height_rp002',readflag)
          IF ( u_site_hroof ) THEN
-            CALL ncio_read_serial (fsrfdata, 'effective_building_height', SITE_hroof_eff  )
+            CALL ncio_read_serial (fsrfdata, 'effective_building_height_rp002', SITE_hroof_002  )
          ENDIF
 
          u_site_hroof = readflag .and. ncio_var_exist(fsrfdata,'building_height_standard_deviation',readflag)
@@ -2960,7 +2960,7 @@ ENDIF
          CALL ncio_read_serial (fsrfdata, 'WT_ROOF'       , SITE_froof      )
          CALL ncio_read_serial (fsrfdata, 'HT_ROOF'       , SITE_hroof      )
          CALL ncio_read_serial (fsrfdata, 'HT_MAX'        , SITE_hroof_max  )
-         CALL ncio_read_serial (fsrfdata, 'HT_EFF'        , SITE_hroof_eff  )
+         CALL ncio_read_serial (fsrfdata, 'HT_002'        , SITE_hroof_002  )
          CALL ncio_read_serial (fsrfdata, 'HT_STD'        , SITE_hroof_std  )
          CALL ncio_read_serial (fsrfdata, 'RUR_B'         , SITE_rur_b      )
          CALL ncio_read_serial (fsrfdata, 'WTROAD_PERV'   , SITE_fgper      )
@@ -3503,7 +3503,7 @@ ENDIF
       CALL ncio_write_serial (fsrfdata, 'WT_ROOF'       , SITE_froof      )
       CALL ncio_write_serial (fsrfdata, 'HT_ROOF'       , SITE_hroof      )
       CALL ncio_write_serial (fsrfdata, 'HT_MAX'        , SITE_hroof_max  )
-      CALL ncio_write_serial (fsrfdata, 'HT_EFF'        , SITE_hroof_eff  )
+      CALL ncio_write_serial (fsrfdata, 'HT_002'        , SITE_hroof_002  )
       CALL ncio_write_serial (fsrfdata, 'HT_STD'        , SITE_hroof_std  )
       CALL ncio_write_serial (fsrfdata, 'RUR_B'         , SITE_rur_b      )
       CALL ncio_write_serial (fsrfdata, 'WTROAD_PERV'   , SITE_fgper      )
@@ -3516,7 +3516,7 @@ ENDIF
       CALL ncio_put_attr     (fsrfdata, 'WT_ROOF'       , 'source', trim(datasource(u_site_froof)))
       CALL ncio_put_attr     (fsrfdata, 'HT_ROOF'       , 'source', trim(datasource(u_site_hroof)))
       CALL ncio_put_attr     (fsrfdata, 'HT_MAX'        , 'source', trim(datasource(u_site_hroof)))
-      CALL ncio_put_attr     (fsrfdata, 'HT_EFF'        , 'source', trim(datasource(u_site_hroof)))
+      CALL ncio_put_attr     (fsrfdata, 'HT_002'        , 'source', trim(datasource(u_site_hroof)))
       CALL ncio_put_attr     (fsrfdata, 'HT_STD'        , 'source', trim(datasource(u_site_hroof)))
       CALL ncio_put_attr     (fsrfdata, 'RUR_B'         , 'source', trim(datasource(u_site_hroof)))
       CALL ncio_put_attr     (fsrfdata, 'WTROAD_PERV'   , 'source', trim(datasource(u_site_fgper)))
