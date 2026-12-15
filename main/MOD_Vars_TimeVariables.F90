@@ -584,9 +584,9 @@ MODULE MOD_Vars_TimeVariables
    real(r8), allocatable :: bare_ice_flg  (:) ! ice fraction
 
    real(r8), allocatable :: cellA_snow       (:) ! snow algae cell number per unit area [cells m-2]
-   real(r8), allocatable :: bioA             (:) ! snow algae biomass per unit area [uL m-2]
+   real(r8), allocatable :: bioA             (:) ! snow algae bio-volume per unit area [uL m-2]
    real(r8), allocatable :: cellV            (:) ! snow algae cell concentration [cells L-1]
-   real(r8), allocatable :: bioV             (:) ! snow algae biomass concentration [uL L-1]
+   real(r8), allocatable :: bioV             (:) ! snow algae bio-volume concentration [uL L-1]
    real(r8), allocatable :: ocV              (:) ! snow algae organic carbon concentration [mg L-1]
    real(r8), allocatable :: growth_period    (:) ! cumulative growth period for snow algae [hour]
    real(r8), allocatable :: t_snowtop        (:) ! top snow-layer temperature [K]
