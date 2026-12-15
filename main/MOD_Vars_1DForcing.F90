@@ -43,7 +43,7 @@ MODULE MOD_Vars_1DForcing
    real(r8), allocatable :: forc_topo  (:)   ! topography [m]
 
    real(r8), allocatable :: forc_hpbl  (:)   ! atmospheric boundary layer height [m]
-   real(r8), allocatable :: forc_aerdep(:,:) ! atmospheric aerosol deposition data [kg/m/s]
+   real(r8), allocatable :: forc_aerdep(:,:) ! atmospheric aerosol deposition data [kg m-2 s-1]
 
    real(r8), allocatable :: bbl_eff_rad_initial(:,:)   ! effective airbubble radii within the ice
    real(r8), allocatable :: ice_density_initial(:,:)   ! ice density
@@ -107,7 +107,7 @@ CONTAINS
             ENDIF
 
             ! dust05: 14 -> 16 (slots 15/16 = dust05 wet/dry deposition)
-            allocate (forc_aerdep(16,numpatch) ) ! atmospheric aerosol deposition data [kg/m/s]
+            allocate (forc_aerdep(16,numpatch) ) ! atmospheric aerosol deposition data [kg m-2 s-1]
 
             IF (DEF_GrIS_Readin) THEN
                allocate (bbl_eff_rad_initial(3,numpatch) ) ! effective airbubble radii within the ice
@@ -166,7 +166,7 @@ CONTAINS
                deallocate (forc_topo)
             ENDIF
 
-            deallocate ( forc_aerdep ) ! atmospheric aerosol deposition data [kg/m/s]
+            deallocate ( forc_aerdep ) ! atmospheric aerosol deposition data [kg m-2 s-1]
 
             IF (DEF_GrIS_Readin) THEN
                deallocate (bbl_eff_rad_initial ) ! effective airbubble radii within the ice

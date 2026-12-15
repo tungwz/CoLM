@@ -23,7 +23,7 @@ MODULE MOD_Aerosol
    logical,  parameter :: use_extrasnowlayers = .false.
    real(r8), parameter :: snw_rds_min = 54.526_r8         ! minimum allowed snow effective radius
                                                           ! (also "fresh snow" value) [microns]
-   real(r8), parameter :: fresh_snw_rds_max = 204.526_r8  ! maximum warm fresh snow effective radius
+   real(r8), parameter :: fresh_snw_rds_max = 204.526_r8  ! maximum warm fresh snow effective radius [microns]
 
    character(len=256)  :: file_aerosol
 
@@ -32,7 +32,7 @@ MODULE MOD_Aerosol
    type(spatial_mapping_type) :: mg2p_aerdep
 
    ! dust05: start/end year depend on deposition source (DEF_Aerosol_DepSource):
-   !   WACCM : 1849-2015 ; MERRA2 : 2000-2020
+   !   WACCM : 1849-2015 ; MERRA2 : 1980-2020
    integer :: start_year = 1849
    integer :: end_year   = 2015
 
@@ -51,8 +51,8 @@ CONTAINS
 
 !-----------------------------------------------------------------------
 ! !DESCRIPTION:
-!  Calculate column-integrated aerosol masses, and
-!  mass concentrations for radiative calculations and output
+!  Calculate aerosol masses and mass concentrations in each snow layer
+!  for radiative calculations and output
 !  (based on new snow level state, after SnowFilter is rebuilt.
 !  NEEDS TO BE AFTER SnowFiler is rebuilt in Hydrology2, otherwise there
 !  can be zero snow layers but an active column in filter)
@@ -71,22 +71,22 @@ CONTAINS
    real(r8), intent(in)    ::  qflx_snwcp_ice   ! excess snowfall due to snow capping (mm H2O /s)
 
    real(r8), intent(inout) ::  snw_rds       ( maxsnl+1:0 ) ! effective snow grain radius
-                                                            ! [microns, m^-6]
+                                                            ! [microns]
 
-   real(r8), intent(inout) ::  mss_bcpho     ( maxsnl+1:0 ) ! mass of hydrophobic BC in snow [kg]
-   real(r8), intent(inout) ::  mss_bcphi     ( maxsnl+1:0 ) ! mass of hydrophillic BC in snow [kg]
-   real(r8), intent(inout) ::  mss_ocpho     ( maxsnl+1:0 ) ! mass of hydrophobic OC in snow [kg]
-   real(r8), intent(inout) ::  mss_ocphi     ( maxsnl+1:0 ) ! mass of hydrophillic OC in snow [kg]
-   real(r8), intent(inout) ::  mss_dst1      ( maxsnl+1:0 ) ! mass of dust species 1 in snow [kg]
-   real(r8), intent(inout) ::  mss_dst2      ( maxsnl+1:0 ) ! mass of dust species 2 in snow [kg]
-   real(r8), intent(inout) ::  mss_dst3      ( maxsnl+1:0 ) ! mass of dust species 3 in snow [kg]
-   real(r8), intent(inout) ::  mss_dst4      ( maxsnl+1:0 ) ! mass of dust species 4 in snow [kg]
-   real(r8), intent(inout) ::  mss_dst5      ( maxsnl+1:0 ) ! mass of dust species 5 in snow [kg]
+   real(r8), intent(inout) ::  mss_bcpho     ( maxsnl+1:0 ) ! mass of hydrophobic BC in snow [kg m-2]
+   real(r8), intent(inout) ::  mss_bcphi     ( maxsnl+1:0 ) ! mass of hydrophilic BC in snow [kg m-2]
+   real(r8), intent(inout) ::  mss_ocpho     ( maxsnl+1:0 ) ! mass of hydrophobic OC in snow [kg m-2]
+   real(r8), intent(inout) ::  mss_ocphi     ( maxsnl+1:0 ) ! mass of hydrophilic OC in snow [kg m-2]
+   real(r8), intent(inout) ::  mss_dst1      ( maxsnl+1:0 ) ! mass of dust species 1 in snow [kg m-2]
+   real(r8), intent(inout) ::  mss_dst2      ( maxsnl+1:0 ) ! mass of dust species 2 in snow [kg m-2]
+   real(r8), intent(inout) ::  mss_dst3      ( maxsnl+1:0 ) ! mass of dust species 3 in snow [kg m-2]
+   real(r8), intent(inout) ::  mss_dst4      ( maxsnl+1:0 ) ! mass of dust species 4 in snow [kg m-2]
+   real(r8), intent(inout) ::  mss_dst5      ( maxsnl+1:0 ) ! mass of dust species 5 in snow [kg m-2]
 
-   real(r8), intent(out)   ::  mss_cnc_bcphi ( maxsnl+1:0 ) ! mass concentration of BC 1 [kg/kg]
-   real(r8), intent(out)   ::  mss_cnc_bcpho ( maxsnl+1:0 ) ! mass concentration of BC 2 [kg/kg]
-   real(r8), intent(out)   ::  mss_cnc_ocphi ( maxsnl+1:0 ) ! mass concentration of OC 1 [kg/kg]
-   real(r8), intent(out)   ::  mss_cnc_ocpho ( maxsnl+1:0 ) ! mass concentration of OC 2 [kg/kg]
+   real(r8), intent(out)   ::  mss_cnc_bcphi ( maxsnl+1:0 ) ! hydrophilic BC mass concentration [kg/kg]
+   real(r8), intent(out)   ::  mss_cnc_bcpho ( maxsnl+1:0 ) ! hydrophobic BC mass concentration [kg/kg]
+   real(r8), intent(out)   ::  mss_cnc_ocphi ( maxsnl+1:0 ) ! hydrophilic OC mass concentration [kg/kg]
+   real(r8), intent(out)   ::  mss_cnc_ocpho ( maxsnl+1:0 ) ! hydrophobic OC mass concentration [kg/kg]
    real(r8), intent(out)   ::  mss_cnc_dst1  ( maxsnl+1:0 ) ! mass concentration of dust 1 [kg/kg]
    real(r8), intent(out)   ::  mss_cnc_dst2  ( maxsnl+1:0 ) ! mass concentration of dust 2 [kg/kg]
    real(r8), intent(out)   ::  mss_cnc_dst3  ( maxsnl+1:0 ) ! mass concentration of dust 3 [kg/kg]
@@ -179,8 +179,7 @@ CONTAINS
                              mss_dst1   ,mss_dst2   ,mss_dst3   ,mss_dst4  ,mss_dst5   )
 !-----------------------------------------------------------------------
 ! !DESCRIPTION:
-!  Compute aerosol fluxes through snowpack and aerosol deposition fluxes
-!  into top layer
+!  Apply atmospheric aerosol deposition fluxes to the top snow layer
 !
 !-----------------------------------------------------------------------
    IMPLICIT NONE
@@ -190,26 +189,26 @@ CONTAINS
    real(r8),intent(in)  :: dtime           ! seconds in a time step [second]
    integer, intent(in)  :: snl             ! number of snow layers
 
-   real(r8), intent(in) :: forc_aer (16 )  ! aerosol deposition from atmosphere [kg m-1 s-1]
+   real(r8), intent(in) :: forc_aer (16 )  ! aerosol deposition from atmosphere [kg m-2 s-1]
                                            ! dust05: slots 15/16 = dust05 wet/dry
 
-   real(r8), intent(inout) :: mss_bcphi  (maxsnl+1:0 )  ! hydrophillic BC mass in snow [kg]
-   real(r8), intent(inout) :: mss_bcpho  (maxsnl+1:0 )  ! hydrophobic  BC mass in snow [kg]
-   real(r8), intent(inout) :: mss_ocphi  (maxsnl+1:0 )  ! hydrophillic OC mass in snow [kg]
-   real(r8), intent(inout) :: mss_ocpho  (maxsnl+1:0 )  ! hydrophobic  OC mass in snow [kg]
-   real(r8), intent(inout) :: mss_dst1   (maxsnl+1:0 )  ! mass of dust species 1 in snow [kg]
-   real(r8), intent(inout) :: mss_dst2   (maxsnl+1:0 )  ! mass of dust species 2 in snow [kg]
-   real(r8), intent(inout) :: mss_dst3   (maxsnl+1:0 )  ! mass of dust species 3 in snow [kg]
-   real(r8), intent(inout) :: mss_dst4   (maxsnl+1:0 )  ! mass of dust species 4 in snow [kg]
-   real(r8), intent(inout) :: mss_dst5   (maxsnl+1:0 )  ! mass of dust species 5 in snow [kg]
+   real(r8), intent(inout) :: mss_bcphi  (maxsnl+1:0 )  ! hydrophilic BC mass in snow [kg m-2]
+   real(r8), intent(inout) :: mss_bcpho  (maxsnl+1:0 )  ! hydrophobic  BC mass in snow [kg m-2]
+   real(r8), intent(inout) :: mss_ocphi  (maxsnl+1:0 )  ! hydrophilic OC mass in snow [kg m-2]
+   real(r8), intent(inout) :: mss_ocpho  (maxsnl+1:0 )  ! hydrophobic  OC mass in snow [kg m-2]
+   real(r8), intent(inout) :: mss_dst1   (maxsnl+1:0 )  ! mass of dust species 1 in snow [kg m-2]
+   real(r8), intent(inout) :: mss_dst2   (maxsnl+1:0 )  ! mass of dust species 2 in snow [kg m-2]
+   real(r8), intent(inout) :: mss_dst3   (maxsnl+1:0 )  ! mass of dust species 3 in snow [kg m-2]
+   real(r8), intent(inout) :: mss_dst4   (maxsnl+1:0 )  ! mass of dust species 4 in snow [kg m-2]
+   real(r8), intent(inout) :: mss_dst5   (maxsnl+1:0 )  ! mass of dust species 5 in snow [kg m-2]
 
    ! !LOCAL VARIABLES:
    real(r8) :: flx_bc_dep          ! total BC deposition (col) [kg m-2 s-1]
-   real(r8) :: flx_bc_dep_phi      ! hydrophillic BC deposition (col) [kg m-1 s-1]
-   real(r8) :: flx_bc_dep_pho      ! hydrophobic BC deposition (col) [kg m-1 s-1]
+   real(r8) :: flx_bc_dep_phi      ! hydrophilic BC deposition (col) [kg m-2 s-1]
+   real(r8) :: flx_bc_dep_pho      ! hydrophobic BC deposition (col) [kg m-2 s-1]
    real(r8) :: flx_oc_dep          ! total OC deposition (col) [kg m-2 s-1]
-   real(r8) :: flx_oc_dep_phi      ! hydrophillic OC deposition (col) [kg m-1 s-1]
-   real(r8) :: flx_oc_dep_pho      ! hydrophobic OC deposition (col) [kg m-1 s-1]
+   real(r8) :: flx_oc_dep_phi      ! hydrophilic OC deposition (col) [kg m-2 s-1]
+   real(r8) :: flx_oc_dep_pho      ! hydrophobic OC deposition (col) [kg m-2 s-1]
    real(r8) :: flx_dst_dep         ! total dust deposition (col) [kg m-2 s-1]
 
    real(r8) :: flx_dst_dep_wet1    ! wet dust (species 1) deposition (col) [kg m-2 s-1]
@@ -293,10 +292,8 @@ CONTAINS
                          forc_aer(13) + forc_aer(14) + forc_aer(15) + forc_aer(16)
 #endif
 
-      ! aerosol deposition fluxes into top layer
-      ! This is done after the inter-layer fluxes so that some aerosol
-      ! is in the top layer after deposition, and is not immediately
-      ! washed out before radiative calculations are done
+      ! Add aerosol deposition to the top snow layer so that deposited aerosol
+      ! is available for the subsequent radiative calculations
 
       mss_bcphi(snl+1) = mss_bcphi(snl+1) + (flx_bc_dep_phi*dtime)
       mss_bcpho(snl+1) = mss_bcpho(snl+1) + (flx_bc_dep_pho*dtime)
@@ -337,7 +334,7 @@ CONTAINS
             file_aerosol = trim(DEF_dir_runtime) // &
                '/aerosol/aerosoldep_monthly_2000_mean_0.9x1.25_c090529.nc'
          ELSE
-            ! yearly change data
+            ! year-varying data
             !TODO@shuyang: set it to runtime dir
             file_aerosol = '/stu01/guosy23/aero_dep/aerosoldep_WACCM.ensmean_monthly_hist_1849-2015_0.9x1.25_CMIP6_c180926.nc'
          ENDIF
@@ -345,8 +342,8 @@ CONTAINS
          end_year   = 2015
       CASE ('MERRA2')
          ! MERRA-2 reanalysis deposition mapped to SNICAR 5 dust bins
-         ! same 16-variable layout as the WACCM file plus DSTX05WD/DSTX05DD
-         ! the file covers 1980-2020
+         ! The first 14 variables use the WACCM layout; DSTX05WD/DSTX05DD
+         ! are stored in slots 15/16; the file covers 1980-2020
          file_aerosol = '/stu01/guosy23/aero_dep/MERRA2_Deposition_SNICAR5_1980_2020.nc'
          start_year = 1980
          end_year   = 2020
@@ -399,7 +396,7 @@ CONTAINS
          ! for climatology data
          itime = month
       ELSE
-         ! for yearly change data
+         ! for year-varying data
          itime = (year-start_year)*12 + month
       ENDIF
 
@@ -480,7 +477,7 @@ CONTAINS
 
 #ifdef RangeCheck
       !CALL check_block_data  ('aerosol', f_aerdep)
-      CALL check_vector_data ('      aerosol [kg/m/s]', forc_aerdep)
+      CALL check_vector_data ('aerosol [kg m-2 s-1]', forc_aerdep)
 #endif
 
 

@@ -383,7 +383,7 @@ SUBROUTINE CoLMMAIN ( &
         forc_hgt_q  ,&! observational height of humidity [m]
         forc_rhoair ,&! density air [kg/m3]
         forc_hpbl   ,&! atmospheric boundary layer height [m]
-        forc_aerdep(16),&!atmospheric aerosol deposition data [kg/m/s]  (dust05: 14->16)
+        forc_aerdep(16),&!atmospheric aerosol deposition data [kg m-2 s-1]  (dust05: 14->16)
         bbl_eff_rad_initial(3) ,&!effective airbubble radii within the ice
         ice_density_initial(3) ,&!ice density
         lnd_ice_bc_initial(3)    !equivalent BC
@@ -444,16 +444,16 @@ SUBROUTINE CoLMMAIN ( &
         wa          ,&! water storage in aquifer [mm]
         wetwat      ,&! water storage in wetland [mm]
 
-        snw_rds   ( maxsnl+1:0 )      ,&! effective grain radius (col,lyr) [microns, m-6]
-        mss_bcpho ( maxsnl+1:0 )      ,&! mass of hydrophobic BC in snow  (col,lyr) [kg]
-        mss_bcphi ( maxsnl+1:0 )      ,&! mass of hydrophillic BC in snow (col,lyr) [kg]
-        mss_ocpho ( maxsnl+1:0 )      ,&! mass of hydrophobic OC in snow  (col,lyr) [kg]
-        mss_ocphi ( maxsnl+1:0 )      ,&! mass of hydrophillic OC in snow (col,lyr) [kg]
-        mss_dst1  ( maxsnl+1:0 )      ,&! mass of dust species 1 in snow  (col,lyr) [kg]
-        mss_dst2  ( maxsnl+1:0 )      ,&! mass of dust species 2 in snow  (col,lyr) [kg]
-        mss_dst3  ( maxsnl+1:0 )      ,&! mass of dust species 3 in snow  (col,lyr) [kg]
-        mss_dst4  ( maxsnl+1:0 )      ,&! mass of dust species 4 in snow  (col,lyr) [kg]
-        mss_dst5  ( maxsnl+1:0 )      ,&! mass of dust species 5 in snow  (col,lyr) [kg]
+        snw_rds   ( maxsnl+1:0 )      ,&! effective grain radius (col,lyr) [microns]
+        mss_bcpho ( maxsnl+1:0 )      ,&! mass of hydrophobic BC in snow  (col,lyr) [kg m-2]
+        mss_bcphi ( maxsnl+1:0 )      ,&! mass of hydrophilic BC in snow (col,lyr) [kg m-2]
+        mss_ocpho ( maxsnl+1:0 )      ,&! mass of hydrophobic OC in snow  (col,lyr) [kg m-2]
+        mss_ocphi ( maxsnl+1:0 )      ,&! mass of hydrophilic OC in snow (col,lyr) [kg m-2]
+        mss_dst1  ( maxsnl+1:0 )      ,&! mass of dust species 1 in snow  (col,lyr) [kg m-2]
+        mss_dst2  ( maxsnl+1:0 )      ,&! mass of dust species 2 in snow  (col,lyr) [kg m-2]
+        mss_dst3  ( maxsnl+1:0 )      ,&! mass of dust species 3 in snow  (col,lyr) [kg m-2]
+        mss_dst4  ( maxsnl+1:0 )      ,&! mass of dust species 4 in snow  (col,lyr) [kg m-2]
+        mss_dst5  ( maxsnl+1:0 )      ,&! mass of dust species 5 in snow  (col,lyr) [kg m-2]
         ssno_lyr  (2,2,maxsnl+1:1)    ,&! snow layer absorption [-]
 
         fveg        ,&! fraction of vegetation cover
@@ -654,7 +654,7 @@ SUBROUTINE CoLMMAIN ( &
    ! For SNICAR snow model
    !----------------------------------------------------------------------
    integer  snl_bef                    !number of snow layers
-   real(r8) forc_aer           ( 16 )  !aerosol deposition from atmosphere (grd,aer) [kg m-1 s-1]  (dust05: 14->16)
+   real(r8) forc_aer           ( 16 )  !aerosol deposition from atmosphere (grd,aer) [kg m-2 s-1]  (dust05: 14->16)
    real(r8) snofrz       (maxsnl+1:0)  !snow freezing rate (col,lyr) [kg m-2 s-1]
    real(r8) t_soisno_    (maxsnl+1:1)  !soil + snow layer temperature [K]
    real(r8) dz_soisno_   (maxsnl+1:1)  !layer thickness (m)
