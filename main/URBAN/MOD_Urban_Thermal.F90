@@ -194,7 +194,7 @@ CONTAINS
         hroof_002                      ,&
         hroof_std                      ,&
         rur_b                          ,&
-         hlr                            ,&! average building height to their side length [-]
+        hlr                            ,&! average building height to their side length [-]
         fgper                          ,&! impervious road fractional cover [-]
         pondmx                         ,&! maximum ponding for soil [mm]
         eroof                          ,&! emissivity of roof

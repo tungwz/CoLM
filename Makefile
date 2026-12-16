@@ -60,6 +60,7 @@ OBJS_SHARED =    \
 				  MOD_LandPFT.o                \
 				  MOD_LandUrban.o              \
 				  MOD_Urban_Const_LCZ.o        \
+				  MOD_Urban_SimpleRUR.o        \
 				  MOD_SingleSrfdata.o          \
 				  MOD_SrfdataDiag.o            \
 				  MOD_SrfdataRestart.o         \

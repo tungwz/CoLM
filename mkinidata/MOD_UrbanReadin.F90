@@ -43,6 +43,7 @@ CONTAINS
    USE MOD_LandPatch
    USE MOD_LandUrban
    USE MOD_Urban_Const_LCZ
+   USE MOD_Urban_SimpleRUR
 #ifdef SinglePoint
    USE MOD_SingleSrfdata
 #endif
@@ -57,7 +58,7 @@ CONTAINS
 
    integer :: i, u, m, l, lucy_id, ns, nr
 
-   real(r8) :: thick_roof, thick_wall
+   real(r8) :: thick_roof, thick_wall, rur
 
    ! parameters for LUCY
    integer , allocatable :: lucyid(:)          ! LUCY region id
@@ -86,7 +87,12 @@ CONTAINS
       hroof_max    (:) = SITE_hroof_max
       hroof_002    (:) = SITE_hroof_002
       hroof_std    (:) = SITE_hroof_std
+IF (DEF_URBAN_HT_CANOPY == 1) THEN
+      CALL SimpleRUR_B (SITE_hroof, SITE_hroof_std, SITE_froof/(1-SITE_flake_urb/100), SITE_hlr, rur)
+      rur_b        (:) = rur 
+ELSE
       rur_b        (:) = SITE_rur_b
+ENDIF
       hlr          (:) = SITE_hlr
       fgper        (:) = SITE_fgper
 
