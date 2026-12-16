@@ -563,16 +563,16 @@ MODULE MOD_Vars_TimeVariables
    real(r8), allocatable :: lake_icefrac(:,:) ! lake mass fraction of lake layer that is frozen
    real(r8), allocatable :: savedtke1     (:) ! top level eddy conductivity (W/m K)
 
-   real(r8), allocatable :: snw_rds     (:,:) ! effective grain radius (col,lyr) [microns, m-6]
-   real(r8), allocatable :: mss_bcpho   (:,:) ! mass of hydrophobic BC in snow  (col,lyr) [kg]
-   real(r8), allocatable :: mss_bcphi   (:,:) ! mass of hydrophillic BC in snow (col,lyr) [kg]
-   real(r8), allocatable :: mss_ocpho   (:,:) ! mass of hydrophobic OC in snow  (col,lyr) [kg]
-   real(r8), allocatable :: mss_ocphi   (:,:) ! mass of hydrophillic OC in snow (col,lyr) [kg]
-   real(r8), allocatable :: mss_dst1    (:,:) ! mass of dust species 1 in snow  (col,lyr) [kg]
-   real(r8), allocatable :: mss_dst2    (:,:) ! mass of dust species 2 in snow  (col,lyr) [kg]
-   real(r8), allocatable :: mss_dst3    (:,:) ! mass of dust species 3 in snow  (col,lyr) [kg]
-   real(r8), allocatable :: mss_dst4    (:,:) ! mass of dust species 4 in snow  (col,lyr) [kg]
-   real(r8), allocatable :: mss_dst5    (:,:) ! mass of dust species 5 in snow  (col,lyr) [kg]
+   real(r8), allocatable :: snw_rds     (:,:) ! effective grain radius (col,lyr) [microns]
+   real(r8), allocatable :: mss_bcpho   (:,:) ! mass of hydrophobic BC in snow  (col,lyr) [kg m-2]
+   real(r8), allocatable :: mss_bcphi   (:,:) ! mass of hydrophilic BC in snow (col,lyr) [kg m-2]
+   real(r8), allocatable :: mss_ocpho   (:,:) ! mass of hydrophobic OC in snow  (col,lyr) [kg m-2]
+   real(r8), allocatable :: mss_ocphi   (:,:) ! mass of hydrophilic OC in snow (col,lyr) [kg m-2]
+   real(r8), allocatable :: mss_dst1    (:,:) ! mass of dust species 1 in snow  (col,lyr) [kg m-2]
+   real(r8), allocatable :: mss_dst2    (:,:) ! mass of dust species 2 in snow  (col,lyr) [kg m-2]
+   real(r8), allocatable :: mss_dst3    (:,:) ! mass of dust species 3 in snow  (col,lyr) [kg m-2]
+   real(r8), allocatable :: mss_dst4    (:,:) ! mass of dust species 4 in snow  (col,lyr) [kg m-2]
+   real(r8), allocatable :: mss_dst5    (:,:) ! mass of dust species 5 in snow  (col,lyr) [kg m-2]
    real(r8), allocatable :: mss_cnc_bc_srf (:)! total BC mass mixing ratio in top snow layer [kg/kg]
    real(r8), allocatable :: mss_cnc_dst_srf(:)! total dust mass mixing ratio in top snow layer [kg/kg]
    real(r8), allocatable :: ssno_lyr(:,:,:,:) ! snow layer absorption [-]
@@ -584,9 +584,9 @@ MODULE MOD_Vars_TimeVariables
    real(r8), allocatable :: bare_ice_flg  (:) ! ice fraction
 
    real(r8), allocatable :: cellA_snow       (:) ! snow algae cell number per unit area [cells m-2]
-   real(r8), allocatable :: bioA             (:) ! snow algae biomass per unit area [uL m-2]
+   real(r8), allocatable :: bioA             (:) ! snow algae bio-volume per unit area [uL m-2]
    real(r8), allocatable :: cellV            (:) ! snow algae cell concentration [cells L-1]
-   real(r8), allocatable :: bioV             (:) ! snow algae biomass concentration [uL L-1]
+   real(r8), allocatable :: bioV             (:) ! snow algae bio-volume concentration [uL L-1]
    real(r8), allocatable :: ocV              (:) ! snow algae organic carbon concentration [mg L-1]
    real(r8), allocatable :: growth_period    (:) ! cumulative growth period for snow algae [hour]
    real(r8), allocatable :: t_snowtop        (:) ! top snow-layer temperature [K]
@@ -1701,16 +1701,16 @@ IF(DEF_USE_OZONESTRESS)THEN
 ENDIF
 
 IF (DEF_USE_SNICAR) THEN
-      CALL check_vector_data ('snw_rds     [m-6]  ',  snw_rds   )
-      CALL check_vector_data ('mss_bcpho   [Kg]   ',  mss_bcpho )
-      CALL check_vector_data ('mss_bcphi   [Kg]   ',  mss_bcphi )
-      CALL check_vector_data ('mss_ocpho   [Kg]   ',  mss_ocpho )
-      CALL check_vector_data ('mss_ocphi   [Kg]   ',  mss_ocphi )
-      CALL check_vector_data ('mss_dst1    [Kg]   ',  mss_dst1  )
-      CALL check_vector_data ('mss_dst2    [Kg]   ',  mss_dst2  )
-      CALL check_vector_data ('mss_dst3    [Kg]   ',  mss_dst3  )
-      CALL check_vector_data ('mss_dst4    [Kg]   ',  mss_dst4  )
-      CALL check_vector_data ('mss_dst5    [Kg]   ',  mss_dst5  )
+      CALL check_vector_data ('snw_rds     [microns]', snw_rds   )
+      CALL check_vector_data ('mss_bcpho   [kg m-2]', mss_bcpho )
+      CALL check_vector_data ('mss_bcphi   [kg m-2]', mss_bcphi )
+      CALL check_vector_data ('mss_ocpho   [kg m-2]', mss_ocpho )
+      CALL check_vector_data ('mss_ocphi   [kg m-2]', mss_ocphi )
+      CALL check_vector_data ('mss_dst1    [kg m-2]', mss_dst1  )
+      CALL check_vector_data ('mss_dst2    [kg m-2]', mss_dst2  )
+      CALL check_vector_data ('mss_dst3    [kg m-2]', mss_dst3  )
+      CALL check_vector_data ('mss_dst4    [kg m-2]', mss_dst4  )
+      CALL check_vector_data ('mss_dst5    [kg m-2]', mss_dst5  )
 
       IF (use_snicar_lndice) THEN
          CALL check_vector_data ('bbl_eff_rad [μm]   ', bbl_eff_rad)

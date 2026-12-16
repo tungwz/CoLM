@@ -427,11 +427,11 @@ MODULE MOD_Namelist
    ! .true. read aerosol deposition data from file or .false. set in the code
    logical :: DEF_Aerosol_Readin              = .true.
 
-   ! .true. Read aerosol deposition climatology data or .false. yearly changed
+   ! .true. read aerosol deposition climatology data or .false. use year-varying data
    logical :: DEF_Aerosol_Clim                = .false.
 
-   ! aerosol deposition data source: 'WACCM' (default, 4 dust bins) or
-   ! 'MERRA2' (MERRA-2 reanalysis, 5 dust bins incl. dust05; dust05=0 for WACCM)
+   ! aerosol deposition data source: 'WACCM' (4 dust bins) or
+   ! 'MERRA2' (default; MERRA-2 reanalysis, 5 dust bins incl. dust05; dust05=0 for WACCM)
    CHARACTER(len=256) :: DEF_Aerosol_DepSource = 'MERRA2'
 
    ! ----- Atmospheric Nitrogen Deposition -----
