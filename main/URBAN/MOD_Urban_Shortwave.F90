@@ -23,7 +23,7 @@ MODULE MOD_Urban_Shortwave
 CONTAINS
 
 
-   SUBROUTINE UrbanOnlyShortwave ( theta, HL, fb, fgper, H, &
+   SUBROUTINE UrbanOnlyShortwave ( theta, HL, fb, fgper, H, H_std, H_max, &
         aroof, awall, agimp, agper, fwsun, sroof, swsun, swsha, sgimp, sgper, albu)
 
 !-----------------------------------------------------------------------
@@ -67,7 +67,9 @@ CONTAINS
         HL,         &! Ratio of building height to their side length [-]
         fb,         &! Fraction of building area [-]
         fgper,      &! Fraction of impervious ground [-]
-        H            ! Building average height [m]
+        H,          &! Building average height [m]
+        H_std,      &! Building height standard deviation [m]
+        H_max        ! Maximum building height [m]
 
    real(r8), intent(in) :: &
         aroof,      &! albedo of roof [-]
@@ -260,7 +262,7 @@ CONTAINS
    END SUBROUTINE UrbanOnlyShortwave
 
 
-   SUBROUTINE UrbanVegShortwave ( theta, HL, fb, fgper, H, &
+   SUBROUTINE UrbanVegShortwave ( theta, HL, fb, fgper, H, H_std, H_max, &
          aroof, awall, agimp, agper, lai, sai, fv, hv, rho, tau, &
          fwsun, sroof, swsun, swsha, sgimp, sgper, sveg, albu )
 
@@ -308,7 +310,9 @@ CONTAINS
         HL,         &! Ratio of building height to their side length [-]
         fb,         &! Fraction of building area [-]
         fgper,      &! Fraction of impervious ground [-]
-        H            ! Building average height [m]
+        H,          &! Building average height [m]
+        H_std,      &! Building height standard deviation [m]
+        H_max        ! Maximum building height [m]
 
    real(r8), intent(in) :: &
         aroof,      &! albedo of roof [-]

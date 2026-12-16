@@ -65,6 +65,7 @@
 
          ! urban and lake depth
            froof        ,flake        ,hroof        ,hlr          ,&
+           hroof_std    ,hroof_max                                ,&
            fgper        ,em_roof      ,em_wall      ,em_gimp      ,&
            em_gper      ,cv_roof      ,cv_wall      ,cv_gimp      ,&
            tk_roof      ,tk_wall      ,tk_gimp      ,z_roof       ,&
@@ -231,6 +232,8 @@
         fgper                 ,&! impervious fraction to ground area [-]
         flake                 ,&! lake fraction to ground area [-]
         hroof                 ,&! average building height [m]
+        hroof_std             ,&! building height standard deviation [m]
+        hroof_max             ,&! maximum building height [m]
         hlr                   ,&! average building height to their side length [-]
         em_roof               ,&! emissivity of roof [-]
         em_wall               ,&! emissivity of walls [-]
@@ -1299,7 +1302,7 @@
       ! we supposed call it every time-step, because
       ! other vegetation related parameters are needed to create
 
-      CALL alburban (ipatch,froof,fgper,flake,hlr,hroof,&
+      CALL alburban (ipatch,froof,fgper,flake,hlr,hroof,hroof_std,hroof_max,&
                      alb_roof,alb_wall,alb_gimp,alb_gper,&
                      rho,tau,fveg,(htop+hbot)/2.,lai,sai,fwet_snow,coszen,fwsun,tlake,&
                      fsno_roof,fsno_gimp,fsno_gper,fsno_lake,&
