@@ -7,6 +7,7 @@ MODULE MOD_Urban_Shortwave
    USE MOD_Vars_Global
    USE MOD_3DCanopyRadiation, only: tee, phi
    USE MOD_SPMD_Task
+   USE MOD_Namelist, only: DEF_URBAN_HEIGHT_DIST
 
    IMPLICIT NONE
    SAVE
@@ -850,34 +851,6 @@ CONTAINS
 
    END SUBROUTINE UrbanVegShortwave
 
-   !-------------------------------------------------
-   ! Mean absolute height difference of two buildings, E|h'-h|, expressed
-   ! in units of H_std. The two levels are placed at
-   !    H +- 0.5*dh_mean*Hstd,
-   ! so their contrast 2*0.5*dh_mean*Hstd equals E|h'-h|.
-   ! For log-normal building heights (mean H, cv = H_std/H):
-   !    E|h'-h| = 2*H*erf(0.5*sqrt(ln(1+cv^2)))/cv
-   ! which reduces to 2*H_std/sqrt(pi) as cv -> 0.
-   FUNCTION MeanHeightDiff(H, H_std) result(dh_mean)
-
-   IMPLICIT NONE
-
-   real(r8), intent(in) :: H
-   real(r8), intent(in) :: H_std
-
-   real(r8) :: cv
-   real(r8) :: dh_mean
-
-      cv = 0._r8
-      IF (H > 0._r8) cv = H_std/H
-
-      IF (cv < 1.e-6_r8) THEN
-         dh_mean = 2._r8/sqrt(PI)
-      ELSE
-         dh_mean = 2._r8*erf(0.5_r8*sqrt(log(1._r8+cv*cv)))/cv
-      ENDIF
-
-   END FUNCTION MeanHeightDiff
 
    !-------------------------------------------------
    ! calculate shadow of wall for incident direct radiation
@@ -895,6 +868,7 @@ CONTAINS
 
    END FUNCTION ShadowWall_dir
 
+
    !-------------------------------------------------
    ! calculate shadow of wall for incident diffuse radiation
    FUNCTION ShadowWall_dif(f, HL) result(Sw)
@@ -909,6 +883,7 @@ CONTAINS
       Sw = 1 - exp( -4/PI*f*HL*tan( (53-sqrt(f*HL*100))/180*PI ) )
 
    END FUNCTION ShadowWall_dif
+
 
    !-------------------------------------------------
    ! calculate shadow of tree
@@ -926,6 +901,98 @@ CONTAINS
       Sv = max( f, (1.-exp(-f/mu))/(1.-f*exp(-1./mu)) )
 
    END FUNCTION ShadowTree
+
+
+   !-------------------------------------------------
+   ! Mean absolute height difference of two buildings, E|h'-h|, expressed
+   ! in units of H_std. The two levels are placed at
+   !    H +- 0.5*dh_mean*Hstd,
+   ! so their contrast 2*0.5*dh_mean*Hstd equals E|h'-h|.
+   ! For two independent heights drawn from the same distribution
+   ! (mean H, cv = H_std/H):
+   !   0: Gaussian N(H, H_std^2):
+   !        E|h'-h| = 2*H_std/sqrt(pi)
+   !   1: log-normal:
+   !        E|h'-h| = 2*H*erf(0.5*sqrt(ln(1+cv^2)))/cv
+   !   2: exponential shifted to mean H and std H_std:
+   !        E|h'-h| = H_std
+   !   3: uniform on [H-sqrt(3)*H_std, H+sqrt(3)*H_std]:
+   !        E|h'-h| = 2*sqrt(3)/3*H_std
+   !   4: Gamma with shape k = 1/cv^2 and scale H*cv^2:
+   !        E|h'-h| = 2*H_std*cv*Gamma(k+1/2)/(sqrt(pi)*Gamma(k))
+   ! Log-normal and Gamma reduce to 2*H_std/sqrt(pi) as cv -> 0.
+   FUNCTION MeanHeightDiff(H, H_std) result(dh_mean)
+
+   IMPLICIT NONE
+
+   real(r8), intent(in) :: H
+   real(r8), intent(in) :: H_std
+
+   real(r8) :: cv
+   real(r8) :: k
+   real(r8) :: dh_mean
+
+      cv = 0._r8
+      IF (H > 0._r8) cv = H_std/H
+
+      SELECT CASE (DEF_URBAN_HEIGHT_DIST)
+      CASE (0)
+         dh_mean = 2._r8/sqrt(PI)
+      CASE (1)
+         IF (cv < 1.e-6_r8) THEN
+            dh_mean = 2._r8/sqrt(PI)
+         ELSE
+            dh_mean = 2._r8*erf(0.5_r8*sqrt(log(1._r8+cv*cv)))/cv
+         ENDIF
+      CASE (2)
+         dh_mean = 1._r8
+      CASE (3)
+         dh_mean = 2._r8/sqrt(3._r8)
+      CASE (4)
+         IF (cv < 1.e-6_r8) THEN
+            dh_mean = 2._r8/sqrt(PI)
+         ELSE
+            k = 1._r8/(cv*cv)
+            dh_mean = 2._r8*cv*exp(ln_gamma(k+0.5_r8)-ln_gamma(k))/sqrt(PI)
+         ENDIF
+      CASE DEFAULT
+         CALL CoLM_stop('Invalid DEF_URBAN_HEIGHT_DIST!')
+      END SELECT
+
+   END FUNCTION MeanHeightDiff
+
+
+   !-------------------------------------------------
+   ! log(Gamma(x)) for x > 0 (Lanczos approximation, g = 7, 9 terms)
+   real(r8) RECURSIVE FUNCTION ln_gamma(x0) result(res)
+
+   IMPLICIT NONE
+
+   real(r8), intent(in) :: x0
+
+   real(r8) :: x, t, ser
+   integer  :: j
+   real(r8), parameter :: cof(9) = (/ &
+      0.99999999999980993_r8,  676.5203681218851_r8,     &
+      -1259.1392167224028_r8,  771.32342877765313_r8,    &
+      -176.61502916214059_r8,  12.507343278686905_r8,    &
+      -0.13857109526572012_r8, 9.9843695780195716e-6_r8, &
+      1.5056327351493116e-7_r8 /)
+
+      IF (x0 < 0.5_r8) THEN
+         res = log(abs(PI/sin(PI*x0))) - ln_gamma(1._r8-x0)
+         RETURN
+      ENDIF
+
+      x = x0 - 1._r8
+      ser = cof(1)
+      DO j = 2, 9
+         ser = ser + cof(j)/(x + real(j-1,r8))
+      ENDDO
+      t = x + 7.5_r8
+      res = 0.5_r8*log(2._r8*PI) + (x+0.5_r8)*log(t) - t + log(ser)
+
+   END FUNCTION ln_gamma
 
 
    !-------------------------------------------------
