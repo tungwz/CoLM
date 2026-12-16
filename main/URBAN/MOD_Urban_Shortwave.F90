@@ -61,6 +61,9 @@ CONTAINS
 !
 ! !REVISIONS:
 !
+!  12/2026, Hua Yuan: Add building height standard deviation and
+!           two-level roof decomposition for shortwave radiation transfer.
+!
 !-----------------------------------------------------------------------
 
    IMPLICIT NONE
@@ -385,6 +388,9 @@ CONTAINS
 !  Created by Hua Yuan, 09/2021
 !
 ! !REVISIONS:
+!
+!  12/2026, Hua Yuan: Add building height standard deviation and
+!           two-level roof decomposition for shortwave radiation transfer.
 !
 !-----------------------------------------------------------------------
 

@@ -55,6 +55,11 @@
 !  05/2023, Hua Yuan: Rename files and modules align with current
 !           version.
 !
+!  12/2026, Hua Yuan: Add building height standard deviation and maximum
+!           height, and support two-level building height decomposition
+!           in urban shortwave radiation accouting for non-uniform
+!           building height.
+!
 !-----------------------------------------------------------------------
 
    SUBROUTINE CoLMMAIN_Urban ( &
