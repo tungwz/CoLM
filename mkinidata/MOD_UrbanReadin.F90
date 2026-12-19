@@ -83,6 +83,8 @@ CONTAINS
 #ifdef SinglePoint
       froof        (:) = SITE_froof
       hroof        (:) = SITE_hroof
+      hroof_std    (:) = SITE_hroof_std
+      hroof_max    (:) = SITE_hroof_max
       hlr          (:) = SITE_hlr
       fgper        (:) = SITE_fgper
 
@@ -123,7 +125,9 @@ CONTAINS
       CALL ncio_read_vector (lndname, 'PCT_ROOF'       , landurban, froof   )
 
       lndname = trim(dir_landdata)//'/urban/'//trim(cyear)//'/HT_ROOF.nc'
-      CALL ncio_read_vector (lndname, 'HT_ROOF'       , landurban, hroof   )
+      CALL ncio_read_vector (lndname, 'HT_ROOF'    , landurban, hroof     )
+      CALL ncio_read_vector (lndname, 'HT_ROOF_STD', landurban, hroof_std )
+      CALL ncio_read_vector (lndname, 'HT_ROOF_MAX', landurban, hroof_max )
 
       ! pervious fraction to ground area
       lndname = trim(dir_landdata)//'/urban/'//trim(cyear)//'/WTROAD_PERV.nc'
@@ -231,6 +235,11 @@ CONTAINS
 
             ! to constrain the building side length >= 10 m
             IF (hroof(u)/hlr(u) < 10) hlr(u) = hroof(u)/10
+
+            ! building height variance and maximum height
+            IF (hroof_std(u) < 0._r8   ) hroof_std(u) = 0._r8
+            IF (hroof_std(u) > hroof(u)) hroof_std(u) = hroof(u)
+            IF (hroof_max(u) < hroof(u)) hroof_max(u) = hroof(u)
 
             IF (DEF_URBAN_TREE) THEN
                ! set tree fractional cover (<= 1.-froof)

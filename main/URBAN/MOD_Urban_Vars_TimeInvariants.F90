@@ -177,8 +177,8 @@ CONTAINS
       ! morphological paras
       CALL ncio_read_vector (file_restart, 'WT_ROOF'       , landurban, froof     )
       CALL ncio_read_vector (file_restart, 'HT_ROOF'       , landurban, hroof     )
-      CALL ncio_read_vector (file_restart, 'BUILDING_HSTD' , landurban, hroof_std )
-      CALL ncio_read_vector (file_restart, 'BUILDING_HMAX' , landurban, hroof_max )
+      CALL ncio_read_vector (file_restart, 'HT_ROOF_STD'   , landurban, hroof_std )
+      CALL ncio_read_vector (file_restart, 'HT_ROOF_MAX'   , landurban, hroof_max )
       CALL ncio_read_vector (file_restart, 'BUILDING_HLR'  , landurban, hlr       )
       CALL ncio_read_vector (file_restart, 'WTROAD_PERV'   , landurban, fgper     )
       CALL ncio_read_vector (file_restart, 'EM_ROOF'       , landurban, em_roof   )
@@ -259,8 +259,8 @@ CONTAINS
       ! morphological paras
       CALL ncio_write_vector (file_restart, 'WT_ROOF'       , 'urban', landurban, froof    , DEF_REST_CompressLevel)
       CALL ncio_write_vector (file_restart, 'HT_ROOF'       , 'urban', landurban, hroof    , DEF_REST_CompressLevel)
-      CALL ncio_write_vector (file_restart, 'BUILDING_HSTD' , 'urban', landurban, hroof_std, DEF_REST_CompressLevel)
-      CALL ncio_write_vector (file_restart, 'BUILDING_HMAX' , 'urban', landurban, hroof_max, DEF_REST_CompressLevel)
+      CALL ncio_write_vector (file_restart, 'HT_ROOF_STD'   , 'urban', landurban, hroof_std, DEF_REST_CompressLevel)
+      CALL ncio_write_vector (file_restart, 'HT_ROOF_MAX'   , 'urban', landurban, hroof_max, DEF_REST_CompressLevel)
       CALL ncio_write_vector (file_restart, 'BUILDING_HLR'  , 'urban', landurban, hlr      , DEF_REST_CompressLevel)
       CALL ncio_write_vector (file_restart, 'WTROAD_PERV'   , 'urban', landurban, fgper    , DEF_REST_CompressLevel)
       CALL ncio_write_vector (file_restart, 'EM_ROOF'       , 'urban', landurban, em_roof  , DEF_REST_CompressLevel)
