@@ -1663,7 +1663,7 @@ CONTAINS
 
    character(len=256) :: filename, dir, fname
    character(len=4)   :: cyear, c, c5year
-   character(len=32)  :: vname_ht, vname_pct, vname_hl
+   character(len=32)  :: vname_ht, vname_pct, vname_htstd, vname_htmax, vname_hl
 
    type(grid_type) :: grid_utype, grid_roof, grid_htopu , grid_fveg, grid_flake, grid_ulsai, &
                       grid_pop  , grid_lucy, grid_bright, grid_soil, grid_rock , grid_topo , grid_lake, &
@@ -1801,9 +1801,15 @@ ENDIF
             write(c5year, '(i4.4)') int(DEF_LC_YEAR/5)*5
             fname = trim(DEF_rawdata%urban_roof%fname)//trim(c5year)
             IF (index(DEF_rawdata%urban_roof%vname, 'GHSL')>0) THEN
-               vname_ht = 'HT_ROOF_GHSL'; vname_pct = 'PCT_ROOF_GHSL'
+               vname_ht    = 'HT_ROOF_GHSL'
+               vname_pct   = 'PCT_ROOF_GHSL'
+               vname_htstd = 'HT_ROOF_STD_GHSL'
+               vname_htmax = 'HT_ROOF_MAX_GHSL'
             ELSE
-               vname_ht = 'HT_ROOF_Li';   vname_pct = 'PCT_ROOF_Li'
+               vname_ht    = 'HT_ROOF_Li'
+               vname_pct   = 'PCT_ROOF_Li'
+               vname_htstd = 'HT_ROOF_STD_Li'
+               vname_htmax = 'HT_ROOF_MAX_Li'
             ENDIF
          ELSE
             IF (index(DEF_rawdata%urban_roof%fname, 'GHSL')>0) THEN
@@ -1812,7 +1818,10 @@ ENDIF
             ELSE
                fname = trim(DEF_rawdata%urban_roof%fname)
             ENDIF
-            vname_ht = 'HT_ROOF'; vname_pct = 'PCT_ROOF'
+            vname_ht    = 'HT_ROOF'
+            vname_pct   = 'PCT_ROOF'
+            vname_htstd = 'HT_ROOF_STD'
+            vname_htmax = 'HT_ROOF_MAX'
          ENDIF
 
          u_site_hroof = readflag .and. ncio_var_exist(fsrfdata,'building_mean_height',readflag)
@@ -1827,7 +1836,7 @@ ENDIF
          IF ( u_site_hroof_std ) THEN
             CALL ncio_read_serial (fsrfdata, 'HT_ROOF_STD', SITE_hroof_std)
          ELSE
-            CALL read_point_5x5_var_2d_real8 (grid_roof, dir, fname, 'HT_ROOF_STD', &
+            CALL read_point_5x5_var_2d_real8 (grid_roof, dir, fname, trim(vname_htstd), &
                SITE_lon_location, SITE_lat_location, SITE_hroof_std)
          ENDIF
 
@@ -1835,7 +1844,7 @@ ENDIF
          IF ( u_site_hroof_max ) THEN
             CALL ncio_read_serial (fsrfdata, 'HT_ROOF_MAX', SITE_hroof_max)
          ELSE
-            CALL read_point_5x5_var_2d_real8 (grid_roof, dir, fname, 'HT_ROOF_MAX', &
+            CALL read_point_5x5_var_2d_real8 (grid_roof, dir, fname, trim(vname_htmax), &
                SITE_lon_location, SITE_lat_location, SITE_hroof_max)
          ENDIF
 

@@ -171,7 +171,7 @@ SUBROUTINE Aggregation_Urban (grid_roof, grid_fgper, grid_pctt, grid_lsai, grid_
    character(len=4  ) cyear, c5year, cmonth, clay
 
    ! local vars
-   real(r8) :: sumarea
+   real(r8) :: sumarea, sumroofarea
    real(r8) :: thkroof, thkwall, tbldmin, tbldmax
    real(r8) :: emroof, emwall, emgper , emgimp
    real(r8) :: cvroof(nl_roof), cvwall(nl_wall), cvgimp(nl_soil)
@@ -241,10 +241,12 @@ ENDIF
          CALL allocate_block_data (grid_roof , hlr        )
          CALL allocate_block_data (grid_fgper, fgper      )
 
-         CALL flush_block_data (wtroof, -999.)
-         CALL flush_block_data (htroof, -999.)
-         CALL flush_block_data (hlr   , -999.)
-         CALL flush_block_data (fgper , -999.)
+         CALL flush_block_data (wtroof    , -999.)
+         CALL flush_block_data (htroof    , -999.)
+         CALL flush_block_data (htroof_std, -999.)
+         CALL flush_block_data (htroof_max, -999.)
+         CALL flush_block_data (hlr       , -999.)
+         CALL flush_block_data (fgper     , -999.)
 
 IF (DEF_URBAN_type_scheme == 1) THEN
          dir = trim(DEF_dir_rawdata) // trim(DEF_rawdata%urban_type%dir)
@@ -356,6 +358,8 @@ IF (DEF_URBAN_type_scheme == 1) THEN
             IF (all(wt_roof_one <= 0) .or. all(ht_roof_one <= 0)) THEN
                wt_roof_one = wtroof_ncar(urb_typidx,reg_typid_one)
                ht_roof_one = htroof_ncar(urb_typidx,reg_typid_one)
+               ht_roof_std_one = 0._r8
+               ht_roof_max_one = ht_roof_one
             ENDIF
 
             IF (all(f_gper_one <= 0)) THEN
@@ -388,6 +392,8 @@ ELSE IF (DEF_URBAN_type_scheme == 2) THEN
             IF (all(wt_roof_one <= 0) .or. all(ht_roof_one <= 0)) THEN
                wt_roof_one = wtroof_lcz(urb_typidx)
                ht_roof_one = htroof_lcz(urb_typidx)
+               ht_roof_std_one = 0._r8
+               ht_roof_max_one = ht_roof_one
             ENDIF
 
             WHERE (f_gper_one <= 0)
@@ -409,11 +415,15 @@ ENDIF
             END WHERE
 
 ENDIF
-            ! area-weight average
-            pct_roof(iurban) = sum(wt_roof_one * area_one) / sum(area_one)
-            ht_roof (iurban) = sum(ht_roof_one * area_one) / sum(area_one)
-            hlr_bld (iurban) = sum(hlr_bld_one * area_one) / sum(area_one)
-            f_gper  (iurban) = sum(f_gper_one  * area_one) / sum(area_one)
+            ! area-weight average for area fractions
+            sumarea = sum(area_one)
+            IF (sumarea > 0._r8) THEN
+               pct_roof(iurban) = sum(wt_roof_one * area_one) / sumarea
+               f_gper  (iurban) = sum(f_gper_one  * area_one) / sumarea
+            ELSE
+               pct_roof(iurban) = 0._r8
+               f_gper  (iurban) = 0._r8
+            ENDIF
 
             ! height standard deviation and maximum height
             WHERE (ht_roof_max_one <= 0._r8)
@@ -423,12 +433,20 @@ ENDIF
                ht_roof_std_one = 0._r8
             END WHERE
 
-            IF (sum(area_one) > 0._r8) THEN
-               ht_roof_std(iurban) = sum(ht_roof_std_one * area_one) / sum(area_one)
-               ht_roof_max(iurban) = sum(ht_roof_max_one * area_one) / sum(area_one)
+            ! roof-area-weight average for building morphology
+            sumroofarea = sum(area_one * wt_roof_one)
+            IF (sumroofarea > 0._r8) THEN
+               ht_roof(iurban) = sum(area_one * wt_roof_one * ht_roof_one) / sumroofarea
+               hlr_bld(iurban) = sum(area_one * wt_roof_one * hlr_bld_one) / sumroofarea
+               ! combine within-pixel variance and between-pixel height variance
+               ht_roof_std(iurban) = sqrt(sum(area_one * wt_roof_one * (ht_roof_std_one**2 &
+                  + (ht_roof_one - ht_roof(iurban))**2)) / sumroofarea)
+               ht_roof_max(iurban) = sum(area_one * wt_roof_one * ht_roof_max_one) / sumroofarea
             ELSE
+               ht_roof(iurban) = 0._r8
+               hlr_bld(iurban) = 0._r8
                ht_roof_std(iurban) = 0._r8
-               ht_roof_max(iurban) = ht_roof(iurban)
+               ht_roof_max(iurban) = 0._r8
             ENDIF
             IF (ht_roof_std(iurban) < 0._r8) ht_roof_std(iurban) = 0._r8
             IF (ht_roof_std(iurban) > ht_roof(iurban)) ht_roof_std(iurban) = ht_roof(iurban)
@@ -471,6 +489,12 @@ ENDIF
       landname  = trim(dir_model_landdata) // '/diag/urban_morphology_'//trim(cyear)//'.nc'
       CALL srfdata_map_and_write (ht_roof, landurban%settyp, typindex, m_urb2diag, &
          -1.0e36_r8, landname, 'HT_ROOF', compress = 6, write_mode = 'one', create_mode = .true.)
+
+      CALL srfdata_map_and_write (ht_roof_std, landurban%settyp, typindex, m_urb2diag, &
+         -1.0e36_r8, landname, 'HT_ROOF_STD', compress = 6, write_mode = 'one', create_mode = .false.)
+
+      CALL srfdata_map_and_write (ht_roof_max, landurban%settyp, typindex, m_urb2diag, &
+         -1.0e36_r8, landname, 'HT_ROOF_MAX', compress = 6, write_mode = 'one', create_mode = .false.)
 
       CALL srfdata_map_and_write (pct_roof, landurban%settyp, typindex, m_urb2diag, &
          -1.0e36_r8, landname, 'PCT_ROOF', compress = 6, write_mode = 'one', defval = 0._r8, create_mode = .false.)
