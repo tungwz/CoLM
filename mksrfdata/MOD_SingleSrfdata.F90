@@ -1837,7 +1837,7 @@ ENDIF
             CALL ncio_read_serial (fsrfdata, 'HT_ROOF_STD', SITE_hroof_std)
          ELSE
             CALL read_point_5x5_var_2d_real8 (grid_roof, dir, fname, trim(vname_htstd), &
-               SITE_lon_location, SITE_lat_location, SITE_hroof_std)
+               SITE_lon_location, SITE_lat_location, SITE_hroof_std, defval=0._r8)
          ENDIF
 
          u_site_hroof_max = readflag .and. ncio_var_exist(fsrfdata,'HT_ROOF_MAX',readflag)
@@ -1845,7 +1845,7 @@ ENDIF
             CALL ncio_read_serial (fsrfdata, 'HT_ROOF_MAX', SITE_hroof_max)
          ELSE
             CALL read_point_5x5_var_2d_real8 (grid_roof, dir, fname, trim(vname_htmax), &
-               SITE_lon_location, SITE_lat_location, SITE_hroof_max)
+               SITE_lon_location, SITE_lat_location, SITE_hroof_max, defval=0._r8)
          ENDIF
 
          IF (SITE_hroof_std < 0._r8) SITE_hroof_std = 0._r8
@@ -2971,8 +2971,16 @@ ENDIF
          CALL ncio_read_serial (fsrfdata, 'PCT_Water'     , SITE_flake_urb  )
          CALL ncio_read_serial (fsrfdata, 'WT_ROOF'       , SITE_froof      )
          CALL ncio_read_serial (fsrfdata, 'HT_ROOF'       , SITE_hroof      )
-         CALL ncio_read_serial (fsrfdata, 'HT_ROOF_STD'   , SITE_hroof_std  )
-         CALL ncio_read_serial (fsrfdata, 'HT_ROOF_MAX'   , SITE_hroof_max  )
+         IF (ncio_var_exist(fsrfdata, 'HT_ROOF_STD', readflag=.false.)) THEN
+            CALL ncio_read_serial (fsrfdata, 'HT_ROOF_STD', SITE_hroof_std)
+         ELSE
+            SITE_hroof_std = 0._r8
+         ENDIF
+         IF (ncio_var_exist(fsrfdata, 'HT_ROOF_MAX', readflag=.false.)) THEN
+            CALL ncio_read_serial (fsrfdata, 'HT_ROOF_MAX', SITE_hroof_max)
+         ELSE
+            SITE_hroof_max = SITE_hroof
+         ENDIF
          IF (SITE_hroof_std < 0._r8     ) SITE_hroof_std = 0._r8
          IF (SITE_hroof_std > SITE_hroof) SITE_hroof_std = SITE_hroof
          IF (SITE_hroof_max < SITE_hroof) SITE_hroof_max = SITE_hroof

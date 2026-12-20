@@ -262,15 +262,15 @@ ENDIF
             IF (index(DEF_rawdata%urban_roof%vname, 'GHSL')>0) THEN
                CALL read_5x5_data (dir, fname, grid_roof, "PCT_ROOF_GHSL"   , wtroof     )
                CALL read_5x5_data (dir, fname, grid_roof, "HT_ROOF_GHSL"    , htroof     )
-               CALL read_5x5_data (dir, fname, grid_roof, "HT_ROOF_STD_GHSL", htroof_std )
-               CALL read_5x5_data (dir, fname, grid_roof, "HT_ROOF_MAX_GHSL", htroof_max )
                CALL read_5x5_data (dir, fname, grid_roof, "HL_GHSL"         , hlr        )
+               CALL read_5x5_data (dir, fname, grid_roof, "HT_ROOF_STD_GHSL", htroof_std, defval=0._r8)
+               CALL read_5x5_data (dir, fname, grid_roof, "HT_ROOF_MAX_GHSL", htroof_max, defval=0._r8)
             ELSE
                CALL read_5x5_data (dir, fname, grid_roof, "PCT_ROOF_Li"     , wtroof     )
                CALL read_5x5_data (dir, fname, grid_roof, "HT_ROOF_Li"      , htroof     )
-               CALL read_5x5_data (dir, fname, grid_roof, "HT_ROOF_STD_Li"  , htroof_std )
-               CALL read_5x5_data (dir, fname, grid_roof, "HT_ROOF_MAX_Li"  , htroof_max )
                CALL read_5x5_data (dir, fname, grid_roof, "HL_Li"           , hlr        )
+               CALL read_5x5_data (dir, fname, grid_roof, "HT_ROOF_STD_Li"  , htroof_std, defval=0._r8)
+               CALL read_5x5_data (dir, fname, grid_roof, "HT_ROOF_MAX_Li"  , htroof_max, defval=0._r8)
             ENDIF
 
          ELSE
@@ -283,8 +283,8 @@ ENDIF
 
             CALL read_5x5_data (dir, fname, grid_roof, "PCT_ROOF", wtroof)
             CALL read_5x5_data (dir, fname, grid_roof, "HT_ROOF" , htroof)
-            CALL read_5x5_data (dir, fname, grid_roof, "HT_ROOF_STD", htroof_std)
-            CALL read_5x5_data (dir, fname, grid_roof, "HT_ROOF_MAX", htroof_max)
+            CALL read_5x5_data (dir, fname, grid_roof, "HT_ROOF_STD", htroof_std, defval=0._r8)
+            CALL read_5x5_data (dir, fname, grid_roof, "HT_ROOF_MAX", htroof_max, defval=0._r8)
 
             dir= trim(DEF_dir_rawdata) // trim(DEF_rawdata%urban_hl%dir)
             fname = trim(DEF_rawdata%urban_hl%fname)

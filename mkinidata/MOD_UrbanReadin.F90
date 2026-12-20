@@ -122,12 +122,12 @@ CONTAINS
       !-----------------------------------
 
       lndname = trim(dir_landdata)//'/urban/'//trim(cyear)//'/PCT_ROOF.nc'
-      CALL ncio_read_vector (lndname, 'PCT_ROOF'       , landurban, froof   )
+      CALL ncio_read_vector (lndname, 'PCT_ROOF'   , landurban, froof     )
 
       lndname = trim(dir_landdata)//'/urban/'//trim(cyear)//'/HT_ROOF.nc'
       CALL ncio_read_vector (lndname, 'HT_ROOF'    , landurban, hroof     )
-      CALL ncio_read_vector (lndname, 'HT_ROOF_STD', landurban, hroof_std )
-      CALL ncio_read_vector (lndname, 'HT_ROOF_MAX', landurban, hroof_max )
+      CALL ncio_read_vector (lndname, 'HT_ROOF_STD', landurban, hroof_std, defval=0._r8)
+      CALL ncio_read_vector (lndname, 'HT_ROOF_MAX', landurban, hroof_max, defval=0._r8)
 
       ! pervious fraction to ground area
       lndname = trim(dir_landdata)//'/urban/'//trim(cyear)//'/WTROAD_PERV.nc'

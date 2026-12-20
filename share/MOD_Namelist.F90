@@ -324,8 +324,15 @@ MODULE MOD_Namelist
    ! 1: NCAR Urban Classification, 3 urban type with Tall Building, High Density and Medium Density
    ! 2: LCZ Classification, 10 urban type with LCZ 1-10
    integer :: DEF_URBAN_type_scheme = 2
-   ! Building height distribution options for urban radiation transfer
-   ! 0: Gaussian, 1: log-normal, 2: exponential, 3: uniform, 4: Gamma
+   ! Building height distribution options for the two-level urban
+   ! shortwave radiation scheme. The option determines the mean absolute
+   ! height difference between two buildings E|h'-h| normalized by H_std:
+   !   0: Gaussian
+   !   1: log-normal (default)
+   !   2: exponential
+   !   3: uniform
+   !   4: Gamma
+   ! Used only when URBAN_MODEL is enabled; invalid values stop the run.
    integer :: DEF_URBAN_HEIGHT_DIST = 1
    logical :: DEF_URBAN_ONLY        = .false.
    logical :: DEF_URBAN_RUN         = .false.

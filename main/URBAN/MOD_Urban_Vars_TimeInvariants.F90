@@ -151,6 +151,7 @@ CONTAINS
 
    USE MOD_NetCDFVector
    USE MOD_LandUrban
+   USE MOD_SPMD_Task
 
    IMPLICIT NONE
 
@@ -177,9 +178,16 @@ CONTAINS
       ! morphological paras
       CALL ncio_read_vector (file_restart, 'WT_ROOF'       , landurban, froof     )
       CALL ncio_read_vector (file_restart, 'HT_ROOF'       , landurban, hroof     )
-      CALL ncio_read_vector (file_restart, 'HT_ROOF_STD'   , landurban, hroof_std )
-      CALL ncio_read_vector (file_restart, 'HT_ROOF_MAX'   , landurban, hroof_max )
       CALL ncio_read_vector (file_restart, 'BUILDING_HLR'  , landurban, hlr       )
+      CALL ncio_read_vector (file_restart, 'HT_ROOF_STD'   , landurban, hroof_std, defval=0._r8 )
+      CALL ncio_read_vector (file_restart, 'HT_ROOF_MAX'   , landurban, hroof_max, defval=0._r8 )
+      IF (p_is_worker) THEN
+         IF (numurban > 0) THEN
+            WHERE (hroof_std < 0._r8) hroof_std = 0._r8
+            WHERE (hroof_std > hroof) hroof_std = hroof
+            WHERE (hroof_max < hroof) hroof_max = hroof
+         ENDIF
+      ENDIF
       CALL ncio_read_vector (file_restart, 'WTROAD_PERV'   , landurban, fgper     )
       CALL ncio_read_vector (file_restart, 'EM_ROOF'       , landurban, em_roof   )
       CALL ncio_read_vector (file_restart, 'EM_WALL'       , landurban, em_wall   )
