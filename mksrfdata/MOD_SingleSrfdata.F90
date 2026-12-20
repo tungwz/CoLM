@@ -1832,10 +1832,21 @@ ENDIF
                SITE_lon_location, SITE_lat_location, SITE_hroof)
          ENDIF
 
-         u_site_hroof_std = readflag .and. ncio_var_exist(fsrfdata,'HT_ROOF_STD',readflag)
-         IF ( u_site_hroof_std ) THEN
-            CALL ncio_read_serial (fsrfdata, 'HT_ROOF_STD', SITE_hroof_std)
-         ELSE
+         u_site_hroof_std = .false.
+
+         IF (readflag) THEN
+            IF (ncio_var_exist(fsrfdata, 'HT_ROOF_STD', readflag=.false.)) THEN
+               CALL ncio_read_serial (fsrfdata, 'HT_ROOF_STD', SITE_hroof_std)
+               u_site_hroof_std = .true.
+            ELSE IF (ncio_var_exist(fsrfdata, 'building_height_standard_deviation', &
+               readflag=.false.)) THEN
+               CALL ncio_read_serial (fsrfdata, 'building_height_standard_deviation', &
+                  SITE_hroof_std)
+               u_site_hroof_std = .true.
+            ENDIF
+         ENDIF
+
+         IF (.not. u_site_hroof_std) THEN
             CALL read_point_5x5_var_2d_real8 (grid_roof, dir, fname, trim(vname_htstd), &
                SITE_lon_location, SITE_lat_location, SITE_hroof_std, defval=0._r8)
          ENDIF
