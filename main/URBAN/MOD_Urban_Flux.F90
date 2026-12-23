@@ -520,17 +520,17 @@ CONTAINS
          fai_ = eta * fai
 
          IF (fcover(0) >= 0.19) THEN
-            displau = hroof * (19.2*fcover(0) - (1-exp(19.2*fcover(0)))) / &
-                      (19.2*fcover(0)*(1-exp(19.2*fcover(0))))
+            displau = hroof * (19.2*fcover(0) - (1-exp(-19.2*fcover(0)))) / &
+                      (19.2*fcover(0)*(1-exp(-19.2*fcover(0))))
          ELSE
-            displau = hroof * (117*fcover(0) + (187.2*fcover(0)**3 - 6.1)*(1-exp(19.2*fcover(0)))) / &
+            displau = hroof * (117*fcover(0) + (187.2*fcover(0)**3 - 6.1)*(1-exp(-19.2*fcover(0)))) / &
                       (1 + 114*fcover(0) +187*fcover(0)**3) / &
-                      (1-exp(19.2*fcover(0)))
+                      (1-exp(-19.2*fcover(0)))
          ENDIF
 
          z0mu    = (hroof - displau) * &
                    exp( -(0.5*1.2/vonkar**2*fai_)**(-0.5))
-         displau = displau + (0.2375*fcover(0) + 1.1738)*hroof_std
+         displau = displau + (0.2375*log(fcover(0)) + 1.1738)*hroof_std
          z0mu    = z0mu    + hroof*(exp(0.8867*fai) - 1)*(hroof_std/hroof)**exp(2.3271*fai)  
       ENDIF
 
@@ -1594,17 +1594,17 @@ CONTAINS
          fai_ = eta * fai
 
          IF (fcover(0) >= 0.19) THEN
-            displau = hroof * (19.2*fcover(0) - (1-exp(19.2*fcover(0)))) / &
-                      (19.2*fcover(0)*(1-exp(19.2*fcover(0))))
+            displau = hroof * (19.2*fcover(0) - (1-exp(-19.2*fcover(0)))) / &
+                      (19.2*fcover(0)*(1-exp(-19.2*fcover(0))))
          ELSE
-            displau = hroof * (117*fcover(0) + (187.2*fcover(0)**3 - 6.1)*(1-exp(19.2*fcover(0)))) / &
+            displau = hroof * (117*fcover(0) + (187.2*fcover(0)**3 - 6.1)*(1-exp(-19.2*fcover(0)))) / &
                       (1 + 114*fcover(0) +187*fcover(0)**3) / &
-                      (1-exp(19.2*fcover(0)))
+                      (1-exp(-19.2*fcover(0)))
          ENDIF
 
          z0mu    = (hroof - displau) * &
                    exp( -(0.5*1.2/vonkar**2*fai_)**(-0.5))
-         displau = displau + (0.2375*fcover(0) + 1.1738)*hroof_std
+         displau = displau + (0.2375*log(fcover(0)) + 1.1738)*hroof_std
          z0mu    = z0mu    + hroof*(exp(0.8867*fai) - 1)*(hroof_std/hroof)**exp(2.3271*fai)  
 
          displa  = displau
