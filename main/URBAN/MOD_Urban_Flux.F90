@@ -370,6 +370,7 @@ CONTAINS
    real(r8) fwetfac
    real(r8) X_kanda, Y_kanda, kanda_scale, kanda_height_limit
    real(r8) displa_mac, z0m_mac, displau_mac, z0mu_mac, hroof_, hroof_eff
+   real(r8) hlr_, fai_, lr_, w_, eta
 
 !-----------------------------------------------------------------------
 
@@ -509,6 +510,28 @@ CONTAINS
          displau = hroof_eff * (1 + 4.43**(-fcover(0))*(fcover(0) - 1))
          z0mu    = (hroof_eff - displau) * &
                    exp( -(0.5*1.2/vonkar/vonkar*(1-displau/hroof_eff)*fai)**(-0.5) )
+      ELSE IF (DEF_URBAN_Z0_SCHEME == 5) THEN
+
+         hlr_ = fai / fcover(0)
+         lr_  = 1.8 * hlr_**0.3 / (hlr_+0.24)
+         w_   = (1 / sqrt(fcover(0)) - 1) / hlr_
+
+         eta  = min(1., w_/lr_)
+         fai_ = eta * fai
+
+         IF (fcover(0) >= 0.19) THEN
+            displau = hroof * (19.2*fcover(0) - (1-exp(19.2*fcover(0)))) / &
+                      (19.2*fcover(0)*(1-exp(19.2*fcover(0))))
+         ELSE
+            displau = hroof * (117*fcover(0) + (187.2*fcover(0)**3 - 6.1)*(1-exp(19.2*fcover(0)))) / &
+                      (1 + 114*fcover(0) +187*fcover(0)**3) / &
+                      (1-exp(19.2*fcover(0)))
+         ENDIF
+
+         z0mu    = (hroof - displau) * &
+                   exp( -(0.5*1.2/vonkar**2*fai_)**(-0.5))
+         displau = displau + (0.2375*fcover(0) + 1.1738)*hroof_std
+         z0mu    = z0mu    + hroof*(exp(0.8867*fai) - 1)*(hroof_std/hroof)**exp(2.3271*fai)  
       ENDIF
 
       ! to compare z0 of urban and only the surface
@@ -1354,6 +1377,7 @@ CONTAINS
    real(r8) cgw_imp, cgw_per
    real(r8) X_kanda, Y_kanda, kanda_scale, kanda_height_limit
    real(r8) z0m_mac, z0mu_mac, displa_mac, displau_mac, hroof_, hroof_eff
+   real(r8) hlr_, fai_, lr_, w_, eta
 
    ! for interface
    real(r8) o3coefv, o3coefg, assim_RuBP, assim_Rubisco, ci, vpd, gammas
@@ -1560,6 +1584,31 @@ CONTAINS
          displa = hroof_eff * (1 + 4.43**(-lambda)*(lambda - 1))
          z0m    = (hroof_eff - displa) * &
                   exp( -(0.5*1.2/vonkar/vonkar*(1-displa/hroof_eff)*(fai+faiv*htop/hroof_eff))**(-0.5) )
+      ELSE IF (DEF_URBAN_Z0_SCHEME == 5) THEN
+
+         hlr_ = fai / fcover(0)
+         lr_  = 1.8 * hlr_**0.3 / (hlr_+0.24)
+         w_   = (1 / sqrt(fcover(0)) - 1) / hlr_
+
+         eta  = min(1., w_/lr_)
+         fai_ = eta * fai
+
+         IF (fcover(0) >= 0.19) THEN
+            displau = hroof * (19.2*fcover(0) - (1-exp(19.2*fcover(0)))) / &
+                      (19.2*fcover(0)*(1-exp(19.2*fcover(0))))
+         ELSE
+            displau = hroof * (117*fcover(0) + (187.2*fcover(0)**3 - 6.1)*(1-exp(19.2*fcover(0)))) / &
+                      (1 + 114*fcover(0) +187*fcover(0)**3) / &
+                      (1-exp(19.2*fcover(0)))
+         ENDIF
+
+         z0mu    = (hroof - displau) * &
+                   exp( -(0.5*1.2/vonkar**2*fai_)**(-0.5))
+         displau = displau + (0.2375*fcover(0) + 1.1738)*hroof_std
+         z0mu    = z0mu    + hroof*(exp(0.8867*fai) - 1)*(hroof_std/hroof)**exp(2.3271*fai)  
+
+         displa  = displau
+         z0m     = z0mu
       ENDIF
 
       ! to compare z0 of urban and only the surface
