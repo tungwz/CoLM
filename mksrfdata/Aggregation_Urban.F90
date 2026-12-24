@@ -15,6 +15,10 @@
 !
 !  08/2025, Wenzong Dong, Hua Yuan: unifying the urban surface data
 !           code for different urban type schemes.
+!
+!  12/2026, Hua Yuan: add building height standard deviation and maximum
+!           height to urban morphology aggregation.
+!
 !-----------------------------------------------------------------------
 
 #ifdef URBAN_MODEL
@@ -73,6 +77,8 @@ SUBROUTINE Aggregation_Urban (grid_roof, grid_fgper, grid_pctt, grid_lsai, grid_
    type(block_data_real8_2d) :: wtroof
    type(block_data_real8_2d) :: hlr
    type(block_data_real8_2d) :: htroof
+   type(block_data_real8_2d) :: htroof_std
+   type(block_data_real8_2d) :: htroof_max
    type(block_data_real8_2d) :: fgper
    type(block_data_real8_2d) :: ulai
    type(block_data_real8_2d) :: usai
@@ -87,6 +93,8 @@ SUBROUTINE Aggregation_Urban (grid_roof, grid_fgper, grid_pctt, grid_lsai, grid_
    real(r8), allocatable, dimension(:) :: pct_water
    real(r8), allocatable, dimension(:) :: pct_roof
    real(r8), allocatable, dimension(:) :: ht_roof
+   real(r8), allocatable, dimension(:) :: ht_roof_std
+   real(r8), allocatable, dimension(:) :: ht_roof_max
    real(r8), allocatable, dimension(:) :: lai_urb
    real(r8), allocatable, dimension(:) :: sai_urb
 
@@ -99,6 +107,8 @@ SUBROUTINE Aggregation_Urban (grid_roof, grid_fgper, grid_pctt, grid_lsai, grid_
    real(r8), allocatable, dimension(:) :: flakeu_one
    real(r8), allocatable, dimension(:) :: wt_roof_one
    real(r8), allocatable, dimension(:) :: ht_roof_one
+   real(r8), allocatable, dimension(:) :: ht_roof_std_one
+   real(r8), allocatable, dimension(:) :: ht_roof_max_one
    real(r8), allocatable, dimension(:) :: hlr_bld_one
    real(r8), allocatable, dimension(:) :: f_gper_one
    real(r8), allocatable, dimension(:) :: ulai_one
@@ -161,7 +171,7 @@ SUBROUTINE Aggregation_Urban (grid_roof, grid_fgper, grid_pctt, grid_lsai, grid_
    character(len=4  ) cyear, c5year, cmonth, clay
 
    ! local vars
-   real(r8) :: sumarea
+   real(r8) :: sumarea, sumroofarea
    real(r8) :: thkroof, thkwall, tbldmin, tbldmax
    real(r8) :: emroof, emwall, emgper , emgimp
    real(r8) :: cvroof(nl_roof), cvwall(nl_wall), cvgimp(nl_soil)
@@ -223,16 +233,20 @@ ENDIF
 
       ! allocate and read grided building height and fraction raw data
       IF (p_is_io) THEN
-         CALL allocate_block_data (grid_urban, reg_typid)
-         CALL allocate_block_data (grid_roof , wtroof   )
-         CALL allocate_block_data (grid_roof , htroof   )
-         CALL allocate_block_data (grid_roof , hlr      )
-         CALL allocate_block_data (grid_fgper, fgper    )
+         CALL allocate_block_data (grid_urban, reg_typid  )
+         CALL allocate_block_data (grid_roof , wtroof     )
+         CALL allocate_block_data (grid_roof , htroof     )
+         CALL allocate_block_data (grid_roof , htroof_std )
+         CALL allocate_block_data (grid_roof , htroof_max )
+         CALL allocate_block_data (grid_roof , hlr        )
+         CALL allocate_block_data (grid_fgper, fgper      )
 
-         CALL flush_block_data (wtroof, -999.)
-         CALL flush_block_data (htroof, -999.)
-         CALL flush_block_data (hlr   , -999.)
-         CALL flush_block_data (fgper , -999.)
+         CALL flush_block_data (wtroof    , -999.)
+         CALL flush_block_data (htroof    , -999.)
+         CALL flush_block_data (htroof_std, -999.)
+         CALL flush_block_data (htroof_max, -999.)
+         CALL flush_block_data (hlr       , -999.)
+         CALL flush_block_data (fgper     , -999.)
 
 IF (DEF_URBAN_type_scheme == 1) THEN
          dir = trim(DEF_dir_rawdata) // trim(DEF_rawdata%urban_type%dir)
@@ -246,13 +260,17 @@ ENDIF
             fname = trim(DEF_rawdata%urban_roof%fname)//trim(c5year)
 
             IF (index(DEF_rawdata%urban_roof%vname, 'GHSL')>0) THEN
-               CALL read_5x5_data (dir, fname, grid_roof, "PCT_ROOF_GHSL", wtroof)
-               CALL read_5x5_data (dir, fname, grid_roof, "HT_ROOF_GHSL" , htroof)
-               CALL read_5x5_data (dir, fname, grid_roof, "HL_GHSL"      , hlr   )
+               CALL read_5x5_data (dir, fname, grid_roof, "PCT_ROOF_GHSL"   , wtroof     )
+               CALL read_5x5_data (dir, fname, grid_roof, "HT_ROOF_GHSL"    , htroof     )
+               CALL read_5x5_data (dir, fname, grid_roof, "HL_GHSL"         , hlr        )
+               CALL read_5x5_data (dir, fname, grid_roof, "HT_ROOF_STD_GHSL", htroof_std, defval=0._r8)
+               CALL read_5x5_data (dir, fname, grid_roof, "HT_ROOF_MAX_GHSL", htroof_max, defval=0._r8)
             ELSE
-               CALL read_5x5_data (dir, fname, grid_roof, "PCT_ROOF_Li", wtroof)
-               CALL read_5x5_data (dir, fname, grid_roof, "HT_ROOF_Li" , htroof)
-               CALL read_5x5_data (dir, fname, grid_roof, "HL_Li"      , hlr   )
+               CALL read_5x5_data (dir, fname, grid_roof, "PCT_ROOF_Li"     , wtroof     )
+               CALL read_5x5_data (dir, fname, grid_roof, "HT_ROOF_Li"      , htroof     )
+               CALL read_5x5_data (dir, fname, grid_roof, "HL_Li"           , hlr        )
+               CALL read_5x5_data (dir, fname, grid_roof, "HT_ROOF_STD_Li"  , htroof_std, defval=0._r8)
+               CALL read_5x5_data (dir, fname, grid_roof, "HT_ROOF_MAX_Li"  , htroof_max, defval=0._r8)
             ENDIF
 
          ELSE
@@ -265,6 +283,8 @@ ENDIF
 
             CALL read_5x5_data (dir, fname, grid_roof, "PCT_ROOF", wtroof)
             CALL read_5x5_data (dir, fname, grid_roof, "HT_ROOF" , htroof)
+            CALL read_5x5_data (dir, fname, grid_roof, "HT_ROOF_STD", htroof_std, defval=0._r8)
+            CALL read_5x5_data (dir, fname, grid_roof, "HT_ROOF_MAX", htroof_max, defval=0._r8)
 
             dir= trim(DEF_dir_rawdata) // trim(DEF_rawdata%urban_hl%dir)
             fname = trim(DEF_rawdata%urban_hl%fname)
@@ -281,23 +301,29 @@ IF (DEF_URBAN_type_scheme == 1) THEN
             grid_in2 = grid_roof , data_r8_2d_in2 = wtroof, &
             grid_in3 = grid_roof , data_r8_2d_in3 = htroof, &
             grid_in4 = grid_roof , data_r8_2d_in4 = hlr   , &
-            grid_in5 = grid_fgper, data_r8_2d_in5 = fgper)
+            grid_in5 = grid_fgper, data_r8_2d_in5 = fgper , &
+            grid_in6 = grid_roof , data_r8_2d_in6 = htroof_std, &
+            grid_in7 = grid_roof , data_r8_2d_in7 = htroof_max)
 ELSE
          CALL aggregation_data_daemon_multigrid (grid_in1 = grid_roof , data_r8_2d_in1 = wtroof, &
             grid_in2 = grid_roof , data_r8_2d_in2 = htroof, &
             grid_in3 = grid_roof , data_r8_2d_in3 = hlr   , &
-            grid_in4 = grid_fgper, data_r8_2d_in4 = fgper)
+            grid_in4 = grid_fgper, data_r8_2d_in4 = fgper , &
+            grid_in6 = grid_roof , data_r8_2d_in6 = htroof_std, &
+            grid_in7 = grid_roof , data_r8_2d_in7 = htroof_max)
 ENDIF
 #endif
       ENDIF
 
       IF (p_is_worker) THEN
-         allocate (pct_roof (numurban))
-         allocate (ht_roof  (numurban))
-         allocate (hlr_bld  (numurban))
-         allocate (f_gper   (numurban))
-         allocate (f_gimp   (numurban))
-         allocate (f_isa    (numurban))
+         allocate (pct_roof   (numurban))
+         allocate (ht_roof    (numurban))
+         allocate (ht_roof_std(numurban))
+         allocate (ht_roof_max(numurban))
+         allocate (hlr_bld    (numurban))
+         allocate (f_gper     (numurban))
+         allocate (f_gimp     (numurban))
+         allocate (f_isa      (numurban))
 
          f_gimp (:) = 0.
          f_isa  (:) = 0.
@@ -312,10 +338,12 @@ ENDIF
 IF (DEF_URBAN_type_scheme == 1) THEN
             CALL aggregation_request_data_multigrid (landurban, iurban, &
                grid_in1=grid_urban, area = area_one, data_i4_2d_in1 = reg_typid, data_i4_2d_out1 = reg_typid_one, &
-               grid_in2=grid_roof , data_r8_2d_in2 = wtroof   , data_r8_2d_out2 = wt_roof_one  , &
-               grid_in3=grid_roof , data_r8_2d_in3 = htroof   , data_r8_2d_out3 = ht_roof_one  , &
-               grid_in4=grid_roof , data_r8_2d_in4 = hlr      , data_r8_2d_out4 = hlr_bld_one  , &
-               grid_in5=grid_fgper, data_r8_2d_in5 = fgper    , data_r8_2d_out5 = f_gper_one)
+               grid_in2=grid_roof , data_r8_2d_in2 = wtroof    , data_r8_2d_out2 = wt_roof_one  , &
+               grid_in3=grid_roof , data_r8_2d_in3 = htroof    , data_r8_2d_out3 = ht_roof_one  , &
+               grid_in4=grid_roof , data_r8_2d_in4 = hlr       , data_r8_2d_out4 = hlr_bld_one  , &
+               grid_in5=grid_fgper, data_r8_2d_in5 = fgper     , data_r8_2d_out5 = f_gper_one   , &
+               grid_in6=grid_roof , data_r8_2d_in6 = htroof_std, data_r8_2d_out6 = ht_roof_std_one, &
+               grid_in7=grid_roof , data_r8_2d_in7 = htroof_max, data_r8_2d_out7 = ht_roof_max_one)
 
             ! RG_-45_65_-50_70 of NCAR has no urban data,
             ! all urban patches of this area are assigned to region 30
@@ -330,6 +358,8 @@ IF (DEF_URBAN_type_scheme == 1) THEN
             IF (all(wt_roof_one <= 0) .or. all(ht_roof_one <= 0)) THEN
                wt_roof_one = wtroof_ncar(urb_typidx,reg_typid_one)
                ht_roof_one = htroof_ncar(urb_typidx,reg_typid_one)
+               ht_roof_std_one = 0._r8
+               ht_roof_max_one = ht_roof_one
             ENDIF
 
             IF (all(f_gper_one <= 0)) THEN
@@ -355,11 +385,15 @@ ELSE IF (DEF_URBAN_type_scheme == 2) THEN
                grid_in1 = grid_roof , area = area_one, data_r8_2d_in1 = wtroof, data_r8_2d_out1 = wt_roof_one, &
                grid_in2 = grid_roof , data_r8_2d_in2 = htroof, data_r8_2d_out2 = ht_roof_one, &
                grid_in3 = grid_roof , data_r8_2d_in3 = hlr   , data_r8_2d_out3 = hlr_bld_one, &
-               grid_in4 = grid_fgper, data_r8_2d_in4 = fgper , data_r8_2d_out4 = f_gper_one)
+               grid_in4 = grid_fgper, data_r8_2d_in4 = fgper , data_r8_2d_out4 = f_gper_one , &
+               grid_in6 = grid_roof , data_r8_2d_in6 = htroof_std, data_r8_2d_out6 = ht_roof_std_one, &
+               grid_in7 = grid_roof , data_r8_2d_in7 = htroof_max, data_r8_2d_out7 = ht_roof_max_one)
 
             IF (all(wt_roof_one <= 0) .or. all(ht_roof_one <= 0)) THEN
                wt_roof_one = wtroof_lcz(urb_typidx)
                ht_roof_one = htroof_lcz(urb_typidx)
+               ht_roof_std_one = 0._r8
+               ht_roof_max_one = ht_roof_one
             ENDIF
 
             WHERE (f_gper_one <= 0)
@@ -381,11 +415,42 @@ ENDIF
             END WHERE
 
 ENDIF
-            ! area-weight average
-            pct_roof(iurban) = sum(wt_roof_one * area_one) / sum(area_one)
-            ht_roof (iurban) = sum(ht_roof_one * area_one) / sum(area_one)
-            hlr_bld (iurban) = sum(hlr_bld_one * area_one) / sum(area_one)
-            f_gper  (iurban) = sum(f_gper_one  * area_one) / sum(area_one)
+            ! area-weight average for area fractions
+            sumarea = sum(area_one)
+            IF (sumarea > 0._r8) THEN
+               pct_roof(iurban) = sum(wt_roof_one * area_one) / sumarea
+               f_gper  (iurban) = sum(f_gper_one  * area_one) / sumarea
+            ELSE
+               pct_roof(iurban) = 0._r8
+               f_gper  (iurban) = 0._r8
+            ENDIF
+
+            ! height standard deviation and maximum height
+            WHERE (ht_roof_max_one <= 0._r8)
+               ht_roof_max_one = ht_roof_one
+            END WHERE
+            WHERE (ht_roof_std_one < 0._r8)
+               ht_roof_std_one = 0._r8
+            END WHERE
+
+            ! roof-area-weight average for building morphology
+            sumroofarea = sum(area_one * wt_roof_one)
+            IF (sumroofarea > 0._r8) THEN
+               ht_roof(iurban) = sum(area_one * wt_roof_one * ht_roof_one) / sumroofarea
+               hlr_bld(iurban) = sum(area_one * wt_roof_one * hlr_bld_one) / sumroofarea
+               ! combine within-pixel variance and between-pixel height variance
+               ht_roof_std(iurban) = sqrt(sum(area_one * wt_roof_one * (ht_roof_std_one**2 &
+                  + (ht_roof_one - ht_roof(iurban))**2)) / sumroofarea)
+               ht_roof_max(iurban) = sum(area_one * wt_roof_one * ht_roof_max_one) / sumroofarea
+            ELSE
+               ht_roof(iurban) = 0._r8
+               hlr_bld(iurban) = 0._r8
+               ht_roof_std(iurban) = 0._r8
+               ht_roof_max(iurban) = 0._r8
+            ENDIF
+            IF (ht_roof_std(iurban) < 0._r8) ht_roof_std(iurban) = 0._r8
+            IF (ht_roof_std(iurban) > ht_roof(iurban)) ht_roof_std(iurban) = ht_roof(iurban)
+            IF (ht_roof_max(iurban) < ht_roof(iurban)) ht_roof_max(iurban) = ht_roof(iurban)
 
             f_gimp  (iurban) = 1. - f_gper(iurban)
             f_isa   (iurban) = f_gimp(iurban)*(1.-pct_roof(iurban)) + pct_roof(iurban)
@@ -405,7 +470,9 @@ ENDIF
       landname = trim(dir_model_landdata) // '/urban/'//trim(cyear)//'/HT_ROOF.nc'
       CALL ncio_create_file_vector (landname, landurban)
       CALL ncio_define_dimension_vector (landname, landurban, 'urban')
-      CALL ncio_write_vector (landname, 'HT_ROOF', 'urban', landurban, ht_roof, DEF_Srfdata_CompressLevel)
+      CALL ncio_write_vector (landname, 'HT_ROOF'    , 'urban', landurban, ht_roof    , DEF_Srfdata_CompressLevel)
+      CALL ncio_write_vector (landname, 'HT_ROOF_STD', 'urban', landurban, ht_roof_std, DEF_Srfdata_CompressLevel)
+      CALL ncio_write_vector (landname, 'HT_ROOF_MAX', 'urban', landurban, ht_roof_max, DEF_Srfdata_CompressLevel)
 
       landname = trim(dir_model_landdata) // '/urban/'//trim(cyear)//'/HLR_BLD.nc'
       CALL ncio_create_file_vector (landname, landurban)
@@ -422,6 +489,12 @@ ENDIF
       landname  = trim(dir_model_landdata) // '/diag/urban_morphology_'//trim(cyear)//'.nc'
       CALL srfdata_map_and_write (ht_roof, landurban%settyp, typindex, m_urb2diag, &
          -1.0e36_r8, landname, 'HT_ROOF', compress = 6, write_mode = 'one', create_mode = .true.)
+
+      CALL srfdata_map_and_write (ht_roof_std, landurban%settyp, typindex, m_urb2diag, &
+         -1.0e36_r8, landname, 'HT_ROOF_STD', compress = 6, write_mode = 'one', create_mode = .false.)
+
+      CALL srfdata_map_and_write (ht_roof_max, landurban%settyp, typindex, m_urb2diag, &
+         -1.0e36_r8, landname, 'HT_ROOF_MAX', compress = 6, write_mode = 'one', create_mode = .false.)
 
       CALL srfdata_map_and_write (pct_roof, landurban%settyp, typindex, m_urb2diag, &
          -1.0e36_r8, landname, 'PCT_ROOF', compress = 6, write_mode = 'one', defval = 0._r8, create_mode = .false.)
@@ -443,10 +516,12 @@ ENDIF
 #endif
 
 #ifdef RangeCheck
-      CALL check_vector_data ('Urban Roof Fraction ', pct_roof)
-      CALL check_vector_data ('Urban Roof Height '  , ht_roof )
-      CALL check_vector_data ('Urban Building HLR ' , hlr_bld )
-      CALL check_vector_data ('WTROAD_PERV '        , f_gper  )
+      CALL check_vector_data ('Urban Roof Fraction '  , pct_roof    )
+      CALL check_vector_data ('Urban Roof Height '    , ht_roof     )
+      CALL check_vector_data ('Urban Roof Height Std ', ht_roof_std )
+      CALL check_vector_data ('Urban Roof Height Max ', ht_roof_max )
+      CALL check_vector_data ('Urban Building HLR '   , hlr_bld     )
+      CALL check_vector_data ('WTROAD_PERV '          , f_gper      )
 #endif
 
 
@@ -1402,18 +1477,20 @@ ENDIF
 
       IF (p_is_worker) THEN
 
-         IF ( allocated (LUCY_rid ) ) deallocate (LUCY_rid  )
-         IF ( allocated (pop_den  ) ) deallocate (pop_den   )
-         IF ( allocated (pct_tree ) ) deallocate (pct_tree  )
-         IF ( allocated (htop_urb ) ) deallocate (htop_urb  )
-         IF ( allocated (pct_water) ) deallocate (pct_water )
-         IF ( allocated (pct_roof ) ) deallocate (pct_roof  )
-         IF ( allocated (ht_roof  ) ) deallocate (ht_roof   )
-         IF ( allocated (lai_urb  ) ) deallocate (lai_urb   )
-         IF ( allocated (sai_urb  ) ) deallocate (sai_urb   )
-         IF ( allocated (area_urb ) ) deallocate (area_urb  )
-         IF ( allocated (sarea_urb) ) deallocate (sarea_urb )
-         IF ( allocated (urb_pct  ) ) deallocate (urb_pct   )
+         IF ( allocated (LUCY_rid    ) ) deallocate (LUCY_rid    )
+         IF ( allocated (pop_den     ) ) deallocate (pop_den     )
+         IF ( allocated (pct_tree    ) ) deallocate (pct_tree    )
+         IF ( allocated (htop_urb    ) ) deallocate (htop_urb    )
+         IF ( allocated (pct_water   ) ) deallocate (pct_water   )
+         IF ( allocated (pct_roof    ) ) deallocate (pct_roof    )
+         IF ( allocated (ht_roof     ) ) deallocate (ht_roof     )
+         IF ( allocated (ht_roof_std ) ) deallocate (ht_roof_std )
+         IF ( allocated (ht_roof_max ) ) deallocate (ht_roof_max )
+         IF ( allocated (lai_urb     ) ) deallocate (lai_urb     )
+         IF ( allocated (sai_urb     ) ) deallocate (sai_urb     )
+         IF ( allocated (area_urb    ) ) deallocate (area_urb    )
+         IF ( allocated (sarea_urb   ) ) deallocate (sarea_urb   )
+         IF ( allocated (urb_pct     ) ) deallocate (urb_pct     )
 
 IF (DEF_URBAN_type_scheme == 1) THEN
          IF ( allocated (htroof_ncar ) ) deallocate (htroof_ncar )
@@ -1467,18 +1544,20 @@ ENDIF
          IF ( allocated (alb_gimp) ) deallocate (alb_gimp)
          IF ( allocated (alb_gper) ) deallocate (alb_gper)
 
-         IF ( allocated (area_one     ) ) deallocate (area_one     )
-         IF ( allocated (LUCY_reg_one ) ) deallocate (LUCY_reg_one )
-         IF ( allocated (pop_one      ) ) deallocate (pop_one      )
-         IF ( allocated (fvegu_one    ) ) deallocate (fvegu_one    )
-         IF ( allocated (htopu_one    ) ) deallocate (htopu_one    )
-         IF ( allocated (flakeu_one   ) ) deallocate (flakeu_one   )
-         IF ( allocated (wt_roof_one  ) ) deallocate (wt_roof_one  )
-         IF ( allocated (ht_roof_one  ) ) deallocate (ht_roof_one  )
-         IF ( allocated (hlr_bld_one  ) ) deallocate (hlr_bld_one  )
-         IF ( allocated (f_gper_one   ) ) deallocate (f_gper_one   )
-         IF ( allocated (ulai_one     ) ) deallocate (ulai_one     )
-         IF ( allocated (usai_one     ) ) deallocate (usai_one     )
+         IF ( allocated (area_one        ) ) deallocate (area_one        )
+         IF ( allocated (LUCY_reg_one    ) ) deallocate (LUCY_reg_one    )
+         IF ( allocated (pop_one         ) ) deallocate (pop_one         )
+         IF ( allocated (fvegu_one       ) ) deallocate (fvegu_one       )
+         IF ( allocated (htopu_one       ) ) deallocate (htopu_one       )
+         IF ( allocated (flakeu_one      ) ) deallocate (flakeu_one      )
+         IF ( allocated (wt_roof_one     ) ) deallocate (wt_roof_one     )
+         IF ( allocated (ht_roof_one     ) ) deallocate (ht_roof_one     )
+         IF ( allocated (ht_roof_std_one ) ) deallocate (ht_roof_std_one )
+         IF ( allocated (ht_roof_max_one ) ) deallocate (ht_roof_max_one )
+         IF ( allocated (hlr_bld_one     ) ) deallocate (hlr_bld_one     )
+         IF ( allocated (f_gper_one      ) ) deallocate (f_gper_one      )
+         IF ( allocated (ulai_one        ) ) deallocate (ulai_one        )
+         IF ( allocated (usai_one        ) ) deallocate (usai_one        )
 
       ENDIF
 

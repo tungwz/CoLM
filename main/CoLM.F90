@@ -86,6 +86,7 @@ PROGRAM CoLM
 
 #ifdef LULCC
    USE MOD_Lulcc_Driver
+   USE MOD_Lulcc_Reinit, only: LulccReinit
 #endif
 
 #ifdef CoLMDEBUG
@@ -99,6 +100,8 @@ PROGRAM CoLM
    USE MOD_SnowSnicar, only: SnowAge_init, SnowOptics_init
 #endif
    USE MOD_Aerosol, only: AerosolDepInit, AerosolDepReadin
+   USE MOD_SnicarData
+   USE MOD_Emissivity, only: EmissivityInit, EmissivityReadin
 
    USE MOD_ParameterOptimization
 
@@ -316,7 +319,7 @@ PROGRAM CoLM
 
       ! Read in SNICAR optical and aging parameters
       IF (DEF_USE_SNICAR) THEN
-         CALL SnowOptics_init( DEF_file_snowoptics ) ! SNICAR optical parameters
+         CALL SnowOptics_init( DEF_file_snowoptics, DEF_file_icephyprop ) ! SNICAR optical parameters
          CALL SnowAge_init( DEF_file_snowaging )     ! SNICAR aging   parameters
       ENDIF
 
@@ -362,6 +365,16 @@ PROGRAM CoLM
       ! Initialize aerosol deposition forcing data
       IF (DEF_Aerosol_Readin) THEN
          CALL AerosolDepInit ()
+      ENDIF
+
+      ! Initialize GrIS bare ice physical properties data
+      IF (DEF_GrIS_Readin) THEN
+         CALL init_snicar_data_monthly ()
+      ENDIF
+
+      ! Initialize satellite surface emissivity data
+      IF (DEF_USE_SatelliteEmissivity) THEN
+         CALL EmissivityInit ()
       ENDIF
 
 #ifdef BGC
@@ -453,6 +466,17 @@ PROGRAM CoLM
          ! Read in aerosol deposition forcing data
          IF (DEF_Aerosol_Readin) THEN
             CALL AerosolDepReadin (jdate)
+         ENDIF
+
+         ! Read in GrIS bare ice physical properties data
+         IF (DEF_GrIS_Readin) THEN
+            !TODO@shuyang: to check IF we need to read at each time step
+            CALL update_snicar_data_monthly (jdate)
+         ENDIF
+
+         ! Read in satellite surface emissivity data
+         IF (DEF_USE_SatelliteEmissivity) THEN
+            CALL EmissivityReadin (jdate)
          ENDIF
 
          ! Calendar for NEXT time step
@@ -547,6 +571,8 @@ PROGRAM CoLM
 
             CALL hist_init (dir_hist, lulcc_call=.true.)
             CALL allocate_1D_Fluxes
+
+            CALL LulccReinit (jdate, month, itstamp, n_spinupcycle)
          ENDIF
 #endif
 

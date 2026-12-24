@@ -278,6 +278,7 @@ ENDIF
                         mss_dst2    (:,np)    = 0  !mass of dust species 2 in snow  (col,lyr) [kg]
                         mss_dst3    (:,np)    = 0  !mass of dust species 3 in snow  (col,lyr) [kg]
                         mss_dst4    (:,np)    = 0  !mass of dust species 4 in snow  (col,lyr) [kg]
+                        mss_dst5    (:,np)    = 0  !mass of dust species 5 in snow  (col,lyr) [kg]
                         ssno_lyr(:,:,:,np)    = 0  !snow layer absorption [-]
 
                         trad          (np)    = 0  !radiative temperature of surface [K]
@@ -632,6 +633,8 @@ ENDIF
                                             * lccpct_np(patchclass_(frnp_(k)))/sum_lccpct_np
                            mss_dst4  (:,np) = mss_dst4  (:,np) + mss_dst4_  (:,frnp_(k)) &
                                             * lccpct_np(patchclass_(frnp_(k)))/sum_lccpct_np
+                           mss_dst5  (:,np) = mss_dst5  (:,np) + mss_dst5_  (:,frnp_(k)) &
+                                            * lccpct_np(patchclass_(frnp_(k)))/sum_lccpct_np
                            ssno_lyr  (:,:,:,np) = ssno_lyr (:,:,:,np) + ssno_lyr_ (:,:,:,frnp_(k)) &
                                                 * lccpct_np(patchclass_(frnp_(k)))/sum_lccpct_np
 
@@ -813,6 +816,7 @@ ENDIF
                               tol_v = tol_z / maxval(sp_dz)
                               CALL get_zwt_from_wa(porsl(nl_soil,np), theta_r(nl_soil,np), psi0(nl_soil,np), hksati(nl_soil,np), &
                                                    nprms, prms(:,nl_soil), tol_v, tol_z, wa(np), sp_zi(nl_soil), zwt(np)         )
+                              zwt(np) = zwt(np) / 1000.0 ! from mm to m
                            ENDIF
                         ENDIF
 

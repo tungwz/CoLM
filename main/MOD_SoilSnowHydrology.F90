@@ -63,7 +63,7 @@ CONTAINS
 ! SNICAR model variables
               forc_aer                                                        ,&
               mss_bcpho   ,mss_bcphi   ,mss_ocpho   ,mss_ocphi                ,&
-              mss_dst1    ,mss_dst2    ,mss_dst3    ,mss_dst4                 ,&
+              mss_dst1    ,mss_dst2    ,mss_dst3    ,mss_dst4    ,mss_dst5    ,&
               qflx_irrig_drip  ,qflx_irrig_flood ,qflx_irrig_paddy             )
 
 !=======================================================================
@@ -171,7 +171,7 @@ CONTAINS
 
 ! SNICAR model variables
 ! Aerosol Fluxes (Jan. 07, 2023)
-   real(r8), intent(in) :: forc_aer ( 14 )  ! aerosol deposition from atmosphere model (grd,aer) [kg m-1 s-1]
+   real(r8), intent(in) :: forc_aer ( 16 )  ! aerosol deposition from atmosphere model (grd,aer) [kg m-1 s-1]  (dust05: 14->16)
 
    real(r8), intent(inout) :: &
         mss_bcpho (lb:0)        ,&! mass of hydrophobic BC in snow  (col,lyr) [kg]
@@ -181,7 +181,8 @@ CONTAINS
         mss_dst1  (lb:0)        ,&! mass of dust species 1 in snow  (col,lyr) [kg]
         mss_dst2  (lb:0)        ,&! mass of dust species 2 in snow  (col,lyr) [kg]
         mss_dst3  (lb:0)        ,&! mass of dust species 3 in snow  (col,lyr) [kg]
-        mss_dst4  (lb:0)          ! mass of dust species 4 in snow  (col,lyr) [kg]
+        mss_dst4  (lb:0)        ,&! mass of dust species 4 in snow  (col,lyr) [kg]
+        mss_dst5  (lb:0)          ! mass of dust species 5 in snow  (col,lyr) [kg]
 ! Aerosol Fluxes (Jan. 07, 2023)
 ! END SNICAR model variables
 
@@ -250,7 +251,7 @@ IF ((.not.DEF_SPLIT_SOILSNOW) .or. (patchtype==1 .and. DEF_URBAN_RUN)) THEN
                          dz_soisno(lb:0),wice_soisno(lb:0),wliq_soisno(lb:0),gwat,&
                          forc_aer,&
                          mss_bcpho(lb:0), mss_bcphi(lb:0), mss_ocpho(lb:0), mss_ocphi(lb:0),&
-                         mss_dst1(lb:0), mss_dst2(lb:0), mss_dst3(lb:0), mss_dst4(lb:0) )
+                         mss_dst1(lb:0), mss_dst2(lb:0), mss_dst3(lb:0), mss_dst4(lb:0), mss_dst5(lb:0) )
          ENDIF
       ENDIF
 
@@ -269,7 +270,7 @@ ELSE
                          dz_soisno(lb:0),wice_soisno(lb:0),wliq_soisno(lb:0),gwat,&
                          forc_aer,&
                          mss_bcpho(lb:0), mss_bcphi(lb:0), mss_ocpho(lb:0), mss_ocphi(lb:0),&
-                         mss_dst1(lb:0), mss_dst2(lb:0), mss_dst3(lb:0), mss_dst4(lb:0) )
+                         mss_dst1(lb:0), mss_dst2(lb:0), mss_dst3(lb:0), mss_dst4(lb:0), mss_dst5(lb:0) )
          ENDIF
          gwat = gwat + pg_rain*(1-fsno) - qseva_soil
       ENDIF
@@ -553,7 +554,7 @@ ENDIF
 ! SNICAR model variables
               forc_aer                                                        ,&
               mss_bcpho   ,mss_bcphi   ,mss_ocpho   ,mss_ocphi                ,&
-              mss_dst1    ,mss_dst2    ,mss_dst3    ,mss_dst4                 ,&
+              mss_dst1    ,mss_dst2    ,mss_dst3    ,mss_dst4    ,mss_dst5    ,&
 !  irrigation variable
               qflx_irrig_drip  ,qflx_irrig_flood ,qflx_irrig_paddy             )
 
@@ -683,7 +684,7 @@ ENDIF
 
 ! SNICAR model variables
 ! Aerosol Fluxes (Jan. 07, 2023)
-   real(r8), intent(in) :: forc_aer ( 14 )  ! aerosol deposition from atmosphere model (grd,aer) [kg m-1 s-1]
+   real(r8), intent(in) :: forc_aer ( 16 )  ! aerosol deposition from atmosphere model (grd,aer) [kg m-1 s-1]  (dust05: 14->16)
 
    real(r8), intent(inout) :: &
         mss_bcpho (lb:0), &! mass of hydrophobic BC in snow  (col,lyr) [kg]
@@ -693,7 +694,8 @@ ENDIF
         mss_dst1  (lb:0), &! mass of dust species 1 in snow  (col,lyr) [kg]
         mss_dst2  (lb:0), &! mass of dust species 2 in snow  (col,lyr) [kg]
         mss_dst3  (lb:0), &! mass of dust species 3 in snow  (col,lyr) [kg]
-        mss_dst4  (lb:0)   ! mass of dust species 4 in snow  (col,lyr) [kg]
+        mss_dst4  (lb:0), &! mass of dust species 4 in snow  (col,lyr) [kg]
+        mss_dst5  (lb:0)   ! mass of dust species 5 in snow  (col,lyr) [kg]
 ! Aerosol Fluxes (Jan. 07, 2023)
 ! END SNICAR model variables
 
@@ -791,7 +793,7 @@ IF ((.not.DEF_SPLIT_SOILSNOW) .or. (patchtype==1 .and. DEF_URBAN_RUN)) THEN
                          dz_soisno(lb:0),wice_soisno(lb:0),wliq_soisno(lb:0),gwat,&
                          forc_aer,&
                          mss_bcpho(lb:0), mss_bcphi(lb:0), mss_ocpho(lb:0), mss_ocphi(lb:0),&
-                         mss_dst1(lb:0), mss_dst2(lb:0), mss_dst3(lb:0), mss_dst4(lb:0) )
+                         mss_dst1(lb:0), mss_dst2(lb:0), mss_dst3(lb:0), mss_dst4(lb:0), mss_dst5(lb:0) )
          ENDIF
       ENDIF
 
@@ -810,7 +812,7 @@ ELSE
                          dz_soisno(lb:0),wice_soisno(lb:0),wliq_soisno(lb:0),gwat,&
                          forc_aer,&
                          mss_bcpho(lb:0), mss_bcphi(lb:0), mss_ocpho(lb:0), mss_ocphi(lb:0),&
-                         mss_dst1(lb:0), mss_dst2(lb:0), mss_dst3(lb:0), mss_dst4(lb:0) )
+                         mss_dst1(lb:0), mss_dst2(lb:0), mss_dst3(lb:0), mss_dst4(lb:0), mss_dst5(lb:0) )
          ENDIF
          gwat = gwat + pg_rain*(1-fsno) - qseva_soil
       ENDIF
@@ -1407,7 +1409,7 @@ ENDIF
 ! Aerosol Fluxes (Jan. 07, 2023)
                         forc_aer, &
                         mss_bcpho, mss_bcphi, mss_ocpho, mss_ocphi, &
-                        mss_dst1,  mss_dst2,  mss_dst3,  mss_dst4 )
+                        mss_dst1,  mss_dst2,  mss_dst3,  mss_dst4,  mss_dst5 )
 ! Aerosol Fluxes (Jan. 07, 2023)
 
 
@@ -1455,7 +1457,7 @@ ENDIF
         qout_snowb  ! rate of water out of snow bottom (mm/s)
 
 !  Aerosol Fluxes (Jan. 07, 2023)
-   real(r8), intent(in) :: forc_aer ( 14 )  ! aerosol deposition from atmosphere model (grd,aer) [kg m-1 s-1]
+   real(r8), intent(in) :: forc_aer ( 16 )  ! aerosol deposition from atmosphere model (grd,aer) [kg m-1 s-1]  (dust05: 14->16)
 
    real(r8), intent(inout) :: &
         mss_bcpho (lb:0), &! mass of hydrophobic BC in snow  (col,lyr) [kg]
@@ -1465,7 +1467,8 @@ ENDIF
         mss_dst1  (lb:0), &! mass of dust species 1 in snow  (col,lyr) [kg]
         mss_dst2  (lb:0), &! mass of dust species 2 in snow  (col,lyr) [kg]
         mss_dst3  (lb:0), &! mass of dust species 3 in snow  (col,lyr) [kg]
-        mss_dst4  (lb:0)   ! mass of dust species 4 in snow  (col,lyr) [kg]
+        mss_dst4  (lb:0), &! mass of dust species 4 in snow  (col,lyr) [kg]
+        mss_dst5  (lb:0)   ! mass of dust species 5 in snow  (col,lyr) [kg]
 !  Aerosol Fluxes (Jan. 07, 2023)
 
 !-------------------------- Local Variables ----------------------------
@@ -1499,6 +1502,7 @@ ENDIF
    real(r8), parameter :: scvng_fct_mlt_dst2  = 0.02 ! scavenging factor for dust species 2 inclusion in meltwater  [frc]
    real(r8), parameter :: scvng_fct_mlt_dst3  = 0.01 ! scavenging factor for dust species 3 inclusion in meltwater  [frc]
    real(r8), parameter :: scvng_fct_mlt_dst4  = 0.01 ! scavenging factor for dust species 4 inclusion in meltwater  [frc]
+   real(r8), parameter :: scvng_fct_mlt_dst5  = 0.01 ! scavenging factor for dust species 5 inclusion in meltwater  [frc]
 
    ! !LOCAL VARIABLES:
    real(r8) :: qin_bc_phi       ! flux of hydrophilic BC into   layer [kg]
@@ -1517,6 +1521,8 @@ ENDIF
    real(r8) :: qout_dst3        ! flux of dust species 3 out of layer [kg]
    real(r8) :: qin_dst4         ! flux of dust species 4 into   layer [kg]
    real(r8) :: qout_dst4        ! flux of dust species 4 out of layer [kg]
+   real(r8) :: qin_dst5         ! flux of dust species 5 into   layer [kg]
+   real(r8) :: qout_dst5        ! flux of dust species 5 out of layer [kg]
    real(r8) :: mss_liqice(lb:0) ! mass of liquid+ice in a layer
 
    real(r8) :: subsnow          ! sublimated snow [kg m-2]
@@ -1541,6 +1547,8 @@ ENDIF
    real(r8) :: flx_dst_dep_dry3 ! dry dust (species 3) deposition (col) [kg m-2 s-1]
    real(r8) :: flx_dst_dep_wet4 ! wet dust (species 4) deposition (col) [kg m-2 s-1]
    real(r8) :: flx_dst_dep_dry4 ! dry dust (species 4) deposition (col) [kg m-2 s-1]
+   real(r8) :: flx_dst_dep_wet5 ! wet dust (species 5) deposition (col) [kg m-2 s-1]
+   real(r8) :: flx_dst_dep_dry5 ! dry dust (species 5) deposition (col) [kg m-2 s-1]
 ! Aerosol Fluxes (Jan. 07, 2023)
 
 !=======================================================================
@@ -1597,6 +1605,7 @@ ENDIF
       qin_dst2   = 0._r8
       qin_dst3   = 0._r8
       qin_dst4   = 0._r8
+      qin_dst5   = 0._r8
 ! Aerosol Fluxes (Jan. 07, 2023)
 
       DO j= lb, 0
@@ -1613,6 +1622,7 @@ ENDIF
          mss_dst2(j)  = mss_dst2(j) + qin_dst2
          mss_dst3(j)  = mss_dst3(j) + qin_dst3
          mss_dst4(j)  = mss_dst4(j) + qin_dst4
+         mss_dst5(j)  = mss_dst5(j) + qin_dst5
 ! Aerosol Fluxes (Jan. 07, 2023)
 
          IF(j <= -1)THEN
@@ -1713,6 +1723,15 @@ ENDIF
          ENDIF
          mss_dst4(j) = mss_dst4(j) - qout_dst4
          qin_dst4 = qout_dst4
+
+         ! DUST 5:
+         ! 1. flux with meltwater:
+         qout_dst5 = qout*scvng_fct_mlt_dst5*(mss_dst5(j)/mss_liqice(j))
+         IF (qout_dst5 > mss_dst5(j)) THEN
+            qout_dst5 = mss_dst5(j)
+         ENDIF
+         mss_dst5(j) = mss_dst5(j) - qout_dst5
+         qin_dst5 = qout_dst5
 ! Aerosol Fluxes (Jan. 07, 2023)
 
       ENDDO
@@ -1755,9 +1774,11 @@ ENDIF
       flx_dst_dep_dry3 = forc_aer(12)
       flx_dst_dep_wet4 = forc_aer(13)
       flx_dst_dep_dry4 = forc_aer(14)
+      flx_dst_dep_wet5 = forc_aer(15)
+      flx_dst_dep_dry5 = forc_aer(16)
       flx_dst_dep      = forc_aer(7)  + forc_aer(8)  + forc_aer(9) + &
                          forc_aer(10) + forc_aer(11) + forc_aer(12) + &
-                         forc_aer(13) + forc_aer(14)
+                         forc_aer(13) + forc_aer(14) + forc_aer(15) + forc_aer(16)
 #else
       ! Original mapping for bulk aerosol deposition. phi and pho BC/OC
       ! species are distinguished in model, other fluxes (e.g., dry and
@@ -1779,9 +1800,11 @@ ENDIF
       flx_dst_dep_dry3 = forc_aer(12)
       flx_dst_dep_wet4 = forc_aer(13)
       flx_dst_dep_dry4 = forc_aer(14)
+      flx_dst_dep_wet5 = forc_aer(15)
+      flx_dst_dep_dry5 = forc_aer(16)
       flx_dst_dep      = forc_aer(7)  + forc_aer(8)  + forc_aer(9) + &
                          forc_aer(10) + forc_aer(11) + forc_aer(12) + &
-                         forc_aer(13) + forc_aer(14)
+                         forc_aer(13) + forc_aer(14) + forc_aer(15) + forc_aer(16)
 #endif
 
       ! aerosol deposition fluxes into top layer
@@ -1798,6 +1821,7 @@ ENDIF
       mss_dst2(lb) = mss_dst2(lb) + (flx_dst_dep_dry2 + flx_dst_dep_wet2)*deltim
       mss_dst3(lb) = mss_dst3(lb) + (flx_dst_dep_dry3 + flx_dst_dep_wet3)*deltim
       mss_dst4(lb) = mss_dst4(lb) + (flx_dst_dep_dry4 + flx_dst_dep_wet4)*deltim
+      mss_dst5(lb) = mss_dst5(lb) + (flx_dst_dep_dry5 + flx_dst_dep_wet5)*deltim
 
 #ifdef MODAL_AER
       !

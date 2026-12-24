@@ -9,11 +9,16 @@ MODULE MOD_SingleSrfdata
 !    "SinglePoint".
 !
 !  Created by Shupeng Zhang, May 2023
-!  Revisions:
-!  Jiayi Xiang & Yuan, 12/2025: add crown structure data for tree PFTs.
+!
+! !REVISIONS:
+!  12/2025, Jiayi Xiang & Yuan: add crown structure data for tree PFTs.
 !  Missing CoLM2024 site scalars are read independently from their raw
 !  pixels or nearest valid pixels in a +/-5-cell window of the 500-m tile,
 !  unless complete site PFT data exist; regional mode uses area weighting.
+!
+!  12/2026, Hua Yuan: add building height standard deviation and maximum
+!           height to SinglePoint urban surface data.
+!
 !-----------------------------------------------------------------------
 
    USE MOD_Precision, only: r8
@@ -131,9 +136,9 @@ MODULE MOD_SingleSrfdata
    real(r8) :: SITE_flake_urb
    real(r8) :: SITE_froof
    real(r8) :: SITE_hroof
+   real(r8) :: SITE_hroof_std
    real(r8) :: SITE_hroof_max
    real(r8) :: SITE_hroof_002
-   real(r8) :: SITE_hroof_std
    real(r8) :: SITE_rur_b
    real(r8) :: SITE_fgimp
    real(r8) :: SITE_fgper
@@ -164,6 +169,7 @@ MODULE MOD_SingleSrfdata
    real(r8), allocatable :: SITE_alb_gper  (:,:)
 
    logical :: u_site_froof, u_site_hroof, u_site_fgper  , u_site_hlr    , &
+              u_site_hroof_std          , u_site_hroof_max              , &
               u_site_fveg , u_site_htopu, u_site_urblai , u_site_urbsai , &
               u_site_flake, u_site_utype,                                 &
               u_site_albr , u_site_albw , u_site_albgimp, u_site_albgper, &
@@ -1659,7 +1665,7 @@ CONTAINS
 
    character(len=256) :: filename, dir, fname
    character(len=4)   :: cyear, c, c5year
-   character(len=32)  :: vname_ht, vname_pct, vname_hl
+   character(len=32)  :: vname_ht, vname_pct, vname_htstd, vname_htmax, vname_hl
 
    type(grid_type) :: grid_utype, grid_roof, grid_htopu , grid_fveg, grid_flake, grid_ulsai, &
                       grid_pop  , grid_lucy, grid_bright, grid_soil, grid_rock , grid_topo , grid_lake, &
@@ -1668,6 +1674,7 @@ CONTAINS
    real(r8), allocatable :: tea_f(:), tea_b(:)
 
       u_site_froof = .false.; u_site_hroof = .false.; u_site_fgper   = .false.; u_site_hlr     = .false.;
+      u_site_hroof_std = .false.; u_site_hroof_max = .false.;
       u_site_fveg  = .false.; u_site_htopu = .false.; u_site_urblai  = .false.; u_site_urbsai  = .false.;
       u_site_flake = .false.;
 
@@ -1796,9 +1803,15 @@ ENDIF
             write(c5year, '(i4.4)') int(DEF_LC_YEAR/5)*5
             fname = trim(DEF_rawdata%urban_roof%fname)//trim(c5year)
             IF (index(DEF_rawdata%urban_roof%vname, 'GHSL')>0) THEN
-               vname_ht = 'HT_ROOF_GHSL'; vname_pct = 'PCT_ROOF_GHSL'
+               vname_ht    = 'HT_ROOF_GHSL'
+               vname_pct   = 'PCT_ROOF_GHSL'
+               vname_htstd = 'HT_ROOF_STD_GHSL'
+               vname_htmax = 'HT_ROOF_MAX_GHSL'
             ELSE
-               vname_ht = 'HT_ROOF_Li';   vname_pct = 'PCT_ROOF_Li'
+               vname_ht    = 'HT_ROOF_Li'
+               vname_pct   = 'PCT_ROOF_Li'
+               vname_htstd = 'HT_ROOF_STD_Li'
+               vname_htmax = 'HT_ROOF_MAX_Li'
             ENDIF
          ELSE
             IF (index(DEF_rawdata%urban_roof%fname, 'GHSL')>0) THEN
@@ -1807,7 +1820,10 @@ ENDIF
             ELSE
                fname = trim(DEF_rawdata%urban_roof%fname)
             ENDIF
-            vname_ht = 'HT_ROOF'; vname_pct = 'PCT_ROOF'
+            vname_ht    = 'HT_ROOF'
+            vname_pct   = 'PCT_ROOF'
+            vname_htstd = 'HT_ROOF_STD'
+            vname_htmax = 'HT_ROOF_MAX'
          ENDIF
 
          u_site_hroof = readflag .and. ncio_var_exist(fsrfdata,'building_mean_height',readflag)
@@ -1819,19 +1835,9 @@ ENDIF
          ENDIF
 
          ! ---------------------------------- For Z0 --------------------------------------
-         u_site_hroof = readflag .and. ncio_var_exist(fsrfdata,'maximum_building_height',readflag)
-         IF ( u_site_hroof ) THEN
-            CALL ncio_read_serial (fsrfdata, 'maximum_building_height', SITE_hroof_max  )
-         ENDIF
-
          u_site_hroof = readflag .and. ncio_var_exist(fsrfdata,'effective_building_height_rp002',readflag)
          IF ( u_site_hroof ) THEN
             CALL ncio_read_serial (fsrfdata, 'effective_building_height_rp002', SITE_hroof_002  )
-         ENDIF
-
-         u_site_hroof = readflag .and. ncio_var_exist(fsrfdata,'building_height_standard_deviation',readflag)
-         IF ( u_site_hroof ) THEN
-            CALL ncio_read_serial (fsrfdata, 'building_height_standard_deviation', SITE_hroof_std )
          ENDIF
 
          u_site_hroof = readflag .and. ncio_var_exist(fsrfdata,'RUR_B',readflag)
@@ -1839,6 +1845,36 @@ ENDIF
             CALL ncio_read_serial (fsrfdata, 'RUR_B', SITE_rur_b )
          ENDIF
          !-----------------------------------------------------------------------------------
+         u_site_hroof_std = .false.
+
+         IF (readflag) THEN
+            IF (ncio_var_exist(fsrfdata, 'HT_ROOF_STD', readflag=.false.)) THEN
+               CALL ncio_read_serial (fsrfdata, 'HT_ROOF_STD', SITE_hroof_std)
+               u_site_hroof_std = .true.
+            ELSE IF (ncio_var_exist(fsrfdata, 'building_height_standard_deviation', &
+               readflag=.false.)) THEN
+               CALL ncio_read_serial (fsrfdata, 'building_height_standard_deviation', &
+                  SITE_hroof_std)
+               u_site_hroof_std = .true.
+            ENDIF
+         ENDIF
+
+         IF (.not. u_site_hroof_std) THEN
+            CALL read_point_5x5_var_2d_real8 (grid_roof, dir, fname, trim(vname_htstd), &
+               SITE_lon_location, SITE_lat_location, SITE_hroof_std, defval=0._r8)
+         ENDIF
+
+         u_site_hroof_max = readflag .and. ncio_var_exist(fsrfdata,'maximum_building_height',readflag)
+         IF ( u_site_hroof_max ) THEN
+            CALL ncio_read_serial (fsrfdata, 'maximum_building_height', SITE_hroof_max)
+         ELSE
+            CALL read_point_5x5_var_2d_real8 (grid_roof, dir, fname, trim(vname_htmax), &
+               SITE_lon_location, SITE_lat_location, SITE_hroof_max, defval=0._r8)
+         ENDIF
+
+         IF (SITE_hroof_std < 0._r8) SITE_hroof_std = 0._r8
+         IF (SITE_hroof_std > SITE_hroof) SITE_hroof_std = SITE_hroof
+         IF (SITE_hroof_max < SITE_hroof) SITE_hroof_max = SITE_hroof
 
          u_site_froof = readflag .and. ncio_var_exist(fsrfdata,'roof_area_fraction',readflag)
          IF ( u_site_froof ) THEN
@@ -2959,10 +2995,21 @@ ENDIF
          CALL ncio_read_serial (fsrfdata, 'PCT_Water'     , SITE_flake_urb  )
          CALL ncio_read_serial (fsrfdata, 'WT_ROOF'       , SITE_froof      )
          CALL ncio_read_serial (fsrfdata, 'HT_ROOF'       , SITE_hroof      )
-         CALL ncio_read_serial (fsrfdata, 'HT_MAX'        , SITE_hroof_max  )
          CALL ncio_read_serial (fsrfdata, 'HT_002'        , SITE_hroof_002  )
-         CALL ncio_read_serial (fsrfdata, 'HT_STD'        , SITE_hroof_std  )
          CALL ncio_read_serial (fsrfdata, 'RUR_B'         , SITE_rur_b      )
+         IF (ncio_var_exist(fsrfdata, 'HT_ROOF_STD', readflag=.false.)) THEN
+            CALL ncio_read_serial (fsrfdata, 'HT_ROOF_STD', SITE_hroof_std)
+         ELSE
+            SITE_hroof_std = 0._r8
+         ENDIF
+         IF (ncio_var_exist(fsrfdata, 'HT_ROOF_MAX', readflag=.false.)) THEN
+            CALL ncio_read_serial (fsrfdata, 'HT_ROOF_MAX', SITE_hroof_max)
+         ELSE
+            SITE_hroof_max = SITE_hroof
+         ENDIF
+         IF (SITE_hroof_std < 0._r8     ) SITE_hroof_std = 0._r8
+         IF (SITE_hroof_std > SITE_hroof) SITE_hroof_std = SITE_hroof
+         IF (SITE_hroof_max < SITE_hroof) SITE_hroof_max = SITE_hroof
          CALL ncio_read_serial (fsrfdata, 'WTROAD_PERV'   , SITE_fgper      )
          CALL ncio_read_serial (fsrfdata, 'BUILDING_HLR'  , SITE_hlr        )
          CALL ncio_read_serial (fsrfdata, 'POP_DEN'       , SITE_popden     )
@@ -3502,26 +3549,26 @@ ENDIF
       CALL ncio_write_serial (fsrfdata, 'PCT_Water'     , SITE_flake_urb  )
       CALL ncio_write_serial (fsrfdata, 'WT_ROOF'       , SITE_froof      )
       CALL ncio_write_serial (fsrfdata, 'HT_ROOF'       , SITE_hroof      )
-      CALL ncio_write_serial (fsrfdata, 'HT_MAX'        , SITE_hroof_max  )
+      CALL ncio_write_serial (fsrfdata, 'HT_ROOF_STD'   , SITE_hroof_std  )
+      CALL ncio_write_serial (fsrfdata, 'HT_ROOF_MAX'   , SITE_hroof_max  )
       CALL ncio_write_serial (fsrfdata, 'HT_002'        , SITE_hroof_002  )
-      CALL ncio_write_serial (fsrfdata, 'HT_STD'        , SITE_hroof_std  )
       CALL ncio_write_serial (fsrfdata, 'RUR_B'         , SITE_rur_b      )
       CALL ncio_write_serial (fsrfdata, 'WTROAD_PERV'   , SITE_fgper      )
       CALL ncio_write_serial (fsrfdata, 'BUILDING_HLR'  , SITE_hlr        )
       CALL ncio_write_serial (fsrfdata, 'POP_DEN'       , SITE_popden     )
 
-      CALL ncio_put_attr     (fsrfdata, 'PCT_Tree'      , 'source', trim(datasource(u_site_fveg )))
-      CALL ncio_put_attr     (fsrfdata, 'URBAN_TREE_TOP', 'source', trim(datasource(u_site_htopu)))
-      CALL ncio_put_attr     (fsrfdata, 'PCT_Water'     , 'source', trim(datasource(u_site_flake)))
-      CALL ncio_put_attr     (fsrfdata, 'WT_ROOF'       , 'source', trim(datasource(u_site_froof)))
-      CALL ncio_put_attr     (fsrfdata, 'HT_ROOF'       , 'source', trim(datasource(u_site_hroof)))
-      CALL ncio_put_attr     (fsrfdata, 'HT_MAX'        , 'source', trim(datasource(u_site_hroof)))
-      CALL ncio_put_attr     (fsrfdata, 'HT_002'        , 'source', trim(datasource(u_site_hroof)))
-      CALL ncio_put_attr     (fsrfdata, 'HT_STD'        , 'source', trim(datasource(u_site_hroof)))
-      CALL ncio_put_attr     (fsrfdata, 'RUR_B'         , 'source', trim(datasource(u_site_hroof)))
-      CALL ncio_put_attr     (fsrfdata, 'WTROAD_PERV'   , 'source', trim(datasource(u_site_fgper)))
-      CALL ncio_put_attr     (fsrfdata, 'BUILDING_HLR'  , 'source', trim(datasource(u_site_hlr  )))
-      CALL ncio_put_attr     (fsrfdata, 'POP_DEN'       , 'source', trim(datasource(u_site_pop  )))
+      CALL ncio_put_attr     (fsrfdata, 'PCT_Tree'      , 'source', trim(datasource(u_site_fveg      )))
+      CALL ncio_put_attr     (fsrfdata, 'URBAN_TREE_TOP', 'source', trim(datasource(u_site_htopu     )))
+      CALL ncio_put_attr     (fsrfdata, 'PCT_Water'     , 'source', trim(datasource(u_site_flake     )))
+      CALL ncio_put_attr     (fsrfdata, 'WT_ROOF'       , 'source', trim(datasource(u_site_froof     )))
+      CALL ncio_put_attr     (fsrfdata, 'HT_ROOF'       , 'source', trim(datasource(u_site_hroof     )))
+      CALL ncio_put_attr     (fsrfdata, 'HT_ROOF_STD'   , 'source', trim(datasource(u_site_hroof_std )))
+      CALL ncio_put_attr     (fsrfdata, 'HT_ROOF_MAX'   , 'source', trim(datasource(u_site_hroof_max )))
+      CALL ncio_put_attr     (fsrfdata, 'HT_002'        , 'source', trim(datasource(u_site_hroof     )))
+      CALL ncio_put_attr     (fsrfdata, 'RUR_B'         , 'source', trim(datasource(u_site_hroof     )))
+      CALL ncio_put_attr     (fsrfdata, 'WTROAD_PERV'   , 'source', trim(datasource(u_site_fgper     )))
+      CALL ncio_put_attr     (fsrfdata, 'BUILDING_HLR'  , 'source', trim(datasource(u_site_hlr       )))
+      CALL ncio_put_attr     (fsrfdata, 'POP_DEN'       , 'source', trim(datasource(u_site_pop       )))
 
       CALL ncio_write_serial (fsrfdata, 'EM_ROOF'       , SITE_em_roof   )
       CALL ncio_write_serial (fsrfdata, 'EM_WALL'       , SITE_em_wall   )

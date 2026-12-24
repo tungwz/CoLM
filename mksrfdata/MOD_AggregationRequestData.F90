@@ -278,7 +278,8 @@ CONTAINS
          grid_in2, data_i4_2d_in2, data_r8_2d_in2, data_r8_3d_in2, n1_r8_3d_in2, &
          grid_in3, data_i4_2d_in3, data_r8_2d_in3, data_r8_3d_in3, n1_r8_3d_in3, &
          grid_in4, data_i4_2d_in4, data_r8_2d_in4, data_r8_3d_in4, n1_r8_3d_in4, &
-         grid_in5, data_i4_2d_in5, data_r8_2d_in5, data_r8_3d_in5, n1_r8_3d_in5)
+         grid_in5, data_i4_2d_in5, data_r8_2d_in5, data_r8_3d_in5, n1_r8_3d_in5, &
+         grid_in6, data_r8_2d_in6, grid_in7, data_r8_2d_in7)
 
    USE MOD_Precision
    USE MOD_SPMD_Task
@@ -292,6 +293,8 @@ CONTAINS
    type (grid_type), intent(in), optional :: grid_in3
    type (grid_type), intent(in), optional :: grid_in4
    type (grid_type), intent(in), optional :: grid_in5
+   type (grid_type), intent(in), optional :: grid_in6
+   type (grid_type), intent(in), optional :: grid_in7
 
    ! 2D INTEGER data
    type (block_data_int32_2d), intent(in), optional :: data_i4_2d_in1
@@ -306,6 +309,8 @@ CONTAINS
    type (block_data_real8_2d), intent(in), optional :: data_r8_2d_in3
    type (block_data_real8_2d), intent(in), optional :: data_r8_2d_in4
    type (block_data_real8_2d), intent(in), optional :: data_r8_2d_in5
+   type (block_data_real8_2d), intent(in), optional :: data_r8_2d_in6
+   type (block_data_real8_2d), intent(in), optional :: data_r8_2d_in7
 
    ! 3D REAL data
    integer, intent(in), optional :: n1_r8_3d_in1
@@ -525,6 +530,42 @@ CONTAINS
                         yloc = grid_in5%yloc(ylist(ireq))
 
                         sbuf_r8_1d(ireq) = data_r8_2d_in5%blk(xblk,yblk)%val(xloc,yloc)
+
+                     ENDDO
+
+                     CALL mpi_send (sbuf_r8_1d, nreq, MPI_REAL8, &
+                        idest, mpi_tag_data, p_comm_glb, p_err)
+
+                  ENDIF
+               ENDIF
+
+               IF ( present(data_r8_2d_in6) ) THEN
+                  IF (grdn == 6) THEN
+                     DO ireq = 1, nreq
+                        xblk = grid_in6%xblk(xlist(ireq))
+                        yblk = grid_in6%yblk(ylist(ireq))
+                        xloc = grid_in6%xloc(xlist(ireq))
+                        yloc = grid_in6%yloc(ylist(ireq))
+
+                        sbuf_r8_1d(ireq) = data_r8_2d_in6%blk(xblk,yblk)%val(xloc,yloc)
+
+                     ENDDO
+
+                     CALL mpi_send (sbuf_r8_1d, nreq, MPI_REAL8, &
+                        idest, mpi_tag_data, p_comm_glb, p_err)
+
+                  ENDIF
+               ENDIF
+
+               IF ( present(data_r8_2d_in7) ) THEN
+                  IF (grdn == 7) THEN
+                     DO ireq = 1, nreq
+                        xblk = grid_in7%xblk(xlist(ireq))
+                        yblk = grid_in7%yblk(ylist(ireq))
+                        xloc = grid_in7%xloc(xlist(ireq))
+                        yloc = grid_in7%yloc(ylist(ireq))
+
+                        sbuf_r8_1d(ireq) = data_r8_2d_in7%blk(xblk,yblk)%val(xloc,yloc)
 
                      ENDDO
 
@@ -1051,6 +1092,10 @@ CONTAINS
          data_i4_2d_in5, data_i4_2d_out5, &
          data_r8_2d_in5, data_r8_2d_out5, &
          data_r8_3d_in5, data_r8_3d_out5, n1_r8_3d_in5, lb1_r8_3d_in5, &
+         grid_in6, &
+         data_r8_2d_in6, data_r8_2d_out6, &
+         grid_in7, &
+         data_r8_2d_in7, data_r8_2d_out7, &
          filledvalue_i4)
 
    USE MOD_Precision
@@ -1073,6 +1118,8 @@ CONTAINS
    type (grid_type), intent(in), optional :: grid_in3
    type (grid_type), intent(in), optional :: grid_in4
    type (grid_type), intent(in), optional :: grid_in5
+   type (grid_type), intent(in), optional :: grid_in6
+   type (grid_type), intent(in), optional :: grid_in7
 
    real(r8), allocatable, intent(out), optional :: area(:)
 
@@ -1106,6 +1153,12 @@ CONTAINS
    type (block_data_real8_2d), intent(in),  optional :: data_r8_2d_in5
    real(r8), allocatable,      intent(out), optional :: data_r8_2d_out5 (:)
 
+   type (block_data_real8_2d), intent(in),  optional :: data_r8_2d_in6
+   real(r8), allocatable,      intent(out), optional :: data_r8_2d_out6 (:)
+
+   type (block_data_real8_2d), intent(in),  optional :: data_r8_2d_in7
+   real(r8), allocatable,      intent(out), optional :: data_r8_2d_out7 (:)
+
    integer, intent(in), optional :: n1_r8_3d_in1, lb1_r8_3d_in1
    type (block_data_real8_3d), intent(in),  optional :: data_r8_3d_in1
    real(r8), allocatable,      intent(out), optional :: data_r8_3d_out1 (:,:)
@@ -1129,7 +1182,7 @@ CONTAINS
    integer, intent(in), optional :: filledvalue_i4
 
    ! Local Variables
-   integer :: totalreq, ireq, nreq1, nreq2, nreq3, nreq4, nreq5, smesg(3), isrc, idest, iproc
+   integer :: totalreq, ireq, nreq1, nreq2, nreq3, nreq4, nreq5, nreq6, nreq7, smesg(3), isrc, idest, iproc
    integer :: ilon, ilat, xblk, yblk, xloc, yloc, iloc, nx, ny, ix, iy, ig
    integer :: ie, ipxstt, ipxend, npxl, ipxl, lb1, xgrdthis, ygrdthis
    integer,  allocatable :: ylist1(:), xlist1(:), ipt1(:)
@@ -1137,10 +1190,12 @@ CONTAINS
    integer,  allocatable :: ylist3(:), xlist3(:), ipt3(:)
    integer,  allocatable :: ylist4(:), xlist4(:), ipt4(:)
    integer,  allocatable :: ylist5(:), xlist5(:), ipt5(:)
+   integer,  allocatable :: ylist6(:), xlist6(:), ipt6(:)
+   integer,  allocatable :: ylist7(:), xlist7(:), ipt7(:)
    integer,  allocatable :: ibuf(:), rbuf_i4_1d(:)
    integer,  allocatable :: xsorted(:), ysorted(:), xy2d(:,:)
    real(r8), allocatable :: area2d(:,:), rbuf_r8_1d(:), rbuf_r8_2d(:,:)
-   logical,  allocatable :: msk1(:), msk2(:), msk3(:), msk4(:), msk5(:)
+   logical,  allocatable :: msk1(:), msk2(:), msk3(:), msk4(:), msk5(:), msk6(:), msk7(:)
 
 
       ie     = pixelset%ielm  (iset)
@@ -1169,6 +1224,16 @@ CONTAINS
          allocate(ylist5 (npxl))
       ENDIF
 
+      IF (present(grid_in6)) THEN
+         allocate(xlist6 (npxl))
+         allocate(ylist6 (npxl))
+      ENDIF
+
+      IF (present(grid_in7)) THEN
+         allocate(xlist7 (npxl))
+         allocate(ylist7 (npxl))
+      ENDIF
+
       IF (present(area)) allocate (area (npxl))
 
       totalreq = npxl
@@ -1192,6 +1257,16 @@ CONTAINS
          IF (present(grid_in5)) THEN
             xlist5(ipxl-ipxstt+1) = grid_in5%xgrd(mesh(ie)%ilon(ipxl))
             ylist5(ipxl-ipxstt+1) = grid_in5%ygrd(mesh(ie)%ilat(ipxl))
+         ENDIF
+
+         IF (present(grid_in6)) THEN
+            xlist6(ipxl-ipxstt+1) = grid_in6%xgrd(mesh(ie)%ilon(ipxl))
+            ylist6(ipxl-ipxstt+1) = grid_in6%ygrd(mesh(ie)%ilat(ipxl))
+         ENDIF
+
+         IF (present(grid_in7)) THEN
+            xlist7(ipxl-ipxstt+1) = grid_in7%xgrd(mesh(ie)%ilon(ipxl))
+            ylist7(ipxl-ipxstt+1) = grid_in7%ygrd(mesh(ie)%ilat(ipxl))
          ENDIF
 
          IF (present(area)) THEN
@@ -1241,6 +1316,8 @@ CONTAINS
       IF (present(data_r8_2d_in3) .and. present(data_r8_2d_out3))  allocate (data_r8_2d_out3 (totalreq))
       IF (present(data_r8_2d_in4) .and. present(data_r8_2d_out4))  allocate (data_r8_2d_out4 (totalreq))
       IF (present(data_r8_2d_in5) .and. present(data_r8_2d_out5))  allocate (data_r8_2d_out5 (totalreq))
+      IF (present(data_r8_2d_in6) .and. present(data_r8_2d_out6))  allocate (data_r8_2d_out6 (totalreq))
+      IF (present(data_r8_2d_in7) .and. present(data_r8_2d_out7))  allocate (data_r8_2d_out7 (totalreq))
 
       IF (present(data_r8_3d_in1) .and. present(data_r8_3d_out1) .and. present(n1_r8_3d_in1)) THEN
          IF (present(lb1_r8_3d_in1)) THEN
@@ -1319,6 +1396,20 @@ CONTAINS
          ipt5(:) = -1
       ENDIF
 
+      IF (present(grid_in6)) THEN
+         allocate (ipt6 (totalreq))
+         allocate (msk6 (totalreq))
+
+         ipt6(:) = -1
+      ENDIF
+
+      IF (present(grid_in7)) THEN
+         allocate (ipt7 (totalreq))
+         allocate (msk7 (totalreq))
+
+         ipt7(:) = -1
+      ENDIF
+
       DO ireq = 1, totalreq
          xblk = grid_in1%xblk(xlist1(ireq))
          yblk = grid_in1%yblk(ylist1(ireq))
@@ -1344,6 +1435,18 @@ CONTAINS
             xblk = grid_in5%xblk(xlist5(ireq))
             yblk = grid_in5%yblk(ylist5(ireq))
             ipt5(ireq) = gblock%pio(xblk,yblk)
+         ENDIF
+
+         IF (present(grid_in6)) THEN
+            xblk = grid_in6%xblk(xlist6(ireq))
+            yblk = grid_in6%yblk(ylist6(ireq))
+            ipt6(ireq) = gblock%pio(xblk,yblk)
+         ENDIF
+
+         IF (present(grid_in7)) THEN
+            xblk = grid_in7%xblk(xlist7(ireq))
+            yblk = grid_in7%yblk(ylist7(ireq))
+            ipt7(ireq) = gblock%pio(xblk,yblk)
          ENDIF
       ENDDO
 
@@ -1604,6 +1707,72 @@ CONTAINS
                deallocate (ibuf)
             ENDIF
          ENDIF
+
+         IF (present(grid_in6)) THEN
+            msk6 = (ipt6 == p_address_io(iproc))
+            nreq6= count(msk6)
+
+            IF (nreq6 > 0) THEN
+               smesg = (/p_iam_glb, nreq6, 6/)
+
+               idest = p_address_io(iproc)
+               CALL mpi_send (smesg, 3, MPI_INTEGER, idest, mpi_tag_mesg, p_comm_glb, p_err)
+
+               allocate (ibuf (nreq6))
+
+               ibuf = pack(xlist6(1:totalreq), msk6)
+               CALL mpi_send (ibuf, nreq6, MPI_INTEGER, idest, mpi_tag_data, p_comm_glb, p_err)
+
+               ibuf = pack(ylist6(1:totalreq), msk6)
+               CALL mpi_send (ibuf, nreq6, MPI_INTEGER, idest, mpi_tag_data, p_comm_glb, p_err)
+
+               isrc = idest
+
+               allocate (rbuf_r8_1d (nreq6))
+
+               IF (present(data_r8_2d_in6) .and. present(data_r8_2d_out6)) THEN
+                  CALL mpi_recv (rbuf_r8_1d, nreq6, MPI_REAL8, &
+                     isrc, mpi_tag_data, p_comm_glb, p_stat, p_err)
+                  CALL unpack_inplace (rbuf_r8_1d, msk6, data_r8_2d_out6)
+               ENDIF
+
+               deallocate (rbuf_r8_1d)
+               deallocate (ibuf)
+            ENDIF
+         ENDIF
+
+         IF (present(grid_in7)) THEN
+            msk7 = (ipt7 == p_address_io(iproc))
+            nreq7= count(msk7)
+
+            IF (nreq7 > 0) THEN
+               smesg = (/p_iam_glb, nreq7, 7/)
+
+               idest = p_address_io(iproc)
+               CALL mpi_send (smesg, 3, MPI_INTEGER, idest, mpi_tag_mesg, p_comm_glb, p_err)
+
+               allocate (ibuf (nreq7))
+
+               ibuf = pack(xlist7(1:totalreq), msk7)
+               CALL mpi_send (ibuf, nreq7, MPI_INTEGER, idest, mpi_tag_data, p_comm_glb, p_err)
+
+               ibuf = pack(ylist7(1:totalreq), msk7)
+               CALL mpi_send (ibuf, nreq7, MPI_INTEGER, idest, mpi_tag_data, p_comm_glb, p_err)
+
+               isrc = idest
+
+               allocate (rbuf_r8_1d (nreq7))
+
+               IF (present(data_r8_2d_in7) .and. present(data_r8_2d_out7)) THEN
+                  CALL mpi_recv (rbuf_r8_1d, nreq7, MPI_REAL8, &
+                     isrc, mpi_tag_data, p_comm_glb, p_stat, p_err)
+                  CALL unpack_inplace (rbuf_r8_1d, msk7, data_r8_2d_out7)
+               ENDIF
+
+               deallocate (rbuf_r8_1d)
+               deallocate (ibuf)
+            ENDIF
+         ENDIF
       ENDDO
 
       deallocate (xlist1)
@@ -1630,6 +1799,16 @@ CONTAINS
       IF (allocated(ylist5)) deallocate (ylist5)
       IF (allocated(ipt5  )) deallocate (ipt5  )
       IF (allocated(msk5  )) deallocate (msk5  )
+
+      IF (allocated(xlist6)) deallocate (xlist6)
+      IF (allocated(ylist6)) deallocate (ylist6)
+      IF (allocated(ipt6  )) deallocate (ipt6  )
+      IF (allocated(msk6  )) deallocate (msk6  )
+
+      IF (allocated(xlist7)) deallocate (xlist7)
+      IF (allocated(ylist7)) deallocate (ylist7)
+      IF (allocated(ipt7  )) deallocate (ipt7  )
+      IF (allocated(msk7  )) deallocate (msk7  )
 #else
 
       DO ireq = 1, totalreq
@@ -1713,6 +1892,33 @@ CONTAINS
             yloc = grid_in4%yloc(ylist4(ireq))
 
             data_r8_2d_out4(ireq) = data_r8_2d_in4%blk(xblk,yblk)%val(xloc,yloc)
+         ENDIF
+
+         IF (present(data_r8_2d_in5) .and. present(data_r8_2d_out5)) THEN
+            xblk = grid_in5%xblk(xlist5(ireq))
+            yblk = grid_in5%yblk(ylist5(ireq))
+            xloc = grid_in5%xloc(xlist5(ireq))
+            yloc = grid_in5%yloc(ylist5(ireq))
+
+            data_r8_2d_out5(ireq) = data_r8_2d_in5%blk(xblk,yblk)%val(xloc,yloc)
+         ENDIF
+
+         IF (present(data_r8_2d_in6) .and. present(data_r8_2d_out6)) THEN
+            xblk = grid_in6%xblk(xlist6(ireq))
+            yblk = grid_in6%yblk(ylist6(ireq))
+            xloc = grid_in6%xloc(xlist6(ireq))
+            yloc = grid_in6%yloc(ylist6(ireq))
+
+            data_r8_2d_out6(ireq) = data_r8_2d_in6%blk(xblk,yblk)%val(xloc,yloc)
+         ENDIF
+
+         IF (present(data_r8_2d_in7) .and. present(data_r8_2d_out7)) THEN
+            xblk = grid_in7%xblk(xlist7(ireq))
+            yblk = grid_in7%yblk(ylist7(ireq))
+            xloc = grid_in7%xloc(xlist7(ireq))
+            yloc = grid_in7%yloc(ylist7(ireq))
+
+            data_r8_2d_out7(ireq) = data_r8_2d_in7%blk(xblk,yblk)%val(xloc,yloc)
          ENDIF
 
          IF (present(data_r8_3d_in1) .and. present(data_r8_3d_out1) .and. present(n1_r8_3d_in1)) THEN

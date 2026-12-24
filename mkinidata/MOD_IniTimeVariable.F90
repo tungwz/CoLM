@@ -26,7 +26,7 @@ CONTAINS
                      ,t_grnd,tleaf,ldew,ldew_rain,ldew_snow,fwet_snow,sag,scv&
                      ,snowdp,fveg,fsno,sigf,green,lai,sai,lai_old,coszen&
                      ,snw_rds,mss_bcpho,mss_bcphi,mss_ocpho,mss_ocphi&
-                     ,mss_dst1,mss_dst2,mss_dst3,mss_dst4&
+                     ,mss_dst1,mss_dst2,mss_dst3,mss_dst4,mss_dst5&
                      ,alb,ssun,ssha,ssoi,ssno,ssno_lyr&
 #ifdef HYPERSPECTRAL
                      ,alb_hires&
@@ -34,6 +34,8 @@ CONTAINS
                      ,thermk,extkb,extkd&
                      ,trad,tref,qref,rst,emis,zol,rib&
                      ,ustar,qstar,tstar,fm,fh,fq&
+                     ,bbl_eff_rad, ice_density, lnd_ice_bc, albice, bare_ice_flg, idate&
+                     ,cellA_snow, bioA, cellV, bioV, ocV, growth_period, t_snowtop, cellA_ice, growth_period_ice   &
 #ifdef HYPERSPECTRAL
                      ,clr_frac, cld_frac &
                      ,reflectance, transmittance, soil_alb, kw, nw&
@@ -107,6 +109,8 @@ CONTAINS
    integer, intent(in) ::        &!
          ipatch,                 &! patch index
          patchtype                ! index for land cover type [-]
+
+   integer, intent(in) :: idate(3)! next time-step /year/julian day/second in a day
 
    real(r8), intent(in) ::       &!
          fveg,                   &! fraction of vegetation cover
@@ -226,8 +230,14 @@ CONTAINS
          mss_dst1 ( maxsnl+1:0 ), &! mass concentration of dust aerosol species 1 (col,lyr) [kg/kg]
          mss_dst2 ( maxsnl+1:0 ), &! mass concentration of dust aerosol species 2 (col,lyr) [kg/kg]
          mss_dst3 ( maxsnl+1:0 ), &! mass concentration of dust aerosol species 3 (col,lyr) [kg/kg]
-         mss_dst4 ( maxsnl+1:0 ), &! mass concentration of dust aerosol species 4 (col,lyr) [kg/kg]
+         mss_dst4 ( maxsnl+1:0 ), mss_dst5 ( maxsnl+1:0 ), &! mass concentration of dust aerosol species 4 (col,lyr) [kg/kg]
          ssno_lyr (2,2,maxsnl+1:1 ), &! snow layer absorption [-]
+
+         bbl_eff_rad (3) , &! effective airbubble radii within the ice
+         ice_density (3) , &! ice density
+         lnd_ice_bc  (3) , &! equivalent BC
+         albice    (2,2) , &! ice albedo
+         bare_ice_flg    , &! ice fraction
 
                      ! Additional variables required by regional model (WRF & RSM)
                      ! ---------------------------------------------------------
@@ -244,6 +254,9 @@ CONTAINS
          fm,                     &! integral of profile function for momentum
          fh,                     &! integral of profile function for heat
          fq                       ! integral of profile function for moisture
+
+   REAL(r8), intent(out) :: cellA_snow, bioA, cellV, bioV, ocV, growth_period, t_snowtop, cellA_ice, growth_period_ice
+
     real(r8), intent(out) ::      &
          o3coefv_sun,            &! Ozone stress factor for photosynthesis on sunlit leaf
          o3coefv_sha,            &! Ozone stress factor for photosynthesis on sunlit leaf
@@ -692,6 +705,23 @@ CONTAINS
          mss_dst2  (:) = 0.
          mss_dst3  (:) = 0.
          mss_dst4  (:) = 0.
+         mss_dst5  (:) = 0.
+
+         cellA_snow = 0.
+         bioA  = 0.
+         cellV = 0.
+         bioV  = 0.
+         ocV   = 0.
+         growth_period = 0.
+
+         cellA_ice = 0.
+         growth_period_ice = 0.
+
+         !bbl_eff_rad (:)  = 0.
+         !ice_density (:)  = 0.
+         !lnd_ice_bc  (:)  = 0.
+         !albice    (:,:)  = 0.0
+         !bare_ice_flg     = 0.0
 
 #ifdef BGC
          totlitc                         = 0.0
@@ -1225,8 +1255,9 @@ CONTAINS
             wt,fsno,scv,scv,sag,ssw,pg_snow,273.15,t_grnd,t_soisno(:1),dz_soisno(:1),&
             snl,wliq_soisno,wice_soisno,snw_rds,snofrz,&
             mss_bcpho,mss_bcphi,mss_ocpho,mss_ocphi,&
-            mss_dst1,mss_dst2,mss_dst3,mss_dst4,&
-            alb,ssun,ssha,ssoi,ssno,ssno_lyr,thermk,extkb,extkd)
+            mss_dst1,mss_dst2,mss_dst3,mss_dst4,mss_dst5,&
+            alb,ssun,ssha,ssoi,ssno,ssno_lyr,thermk,extkb,extkd,&
+            bbl_eff_rad,ice_density,lnd_ice_bc,albice,bare_ice_flg,idate,cellA_snow,cellA_ice,snowdp)
 #endif
       ELSE                 !ocean grid
          t_soisno(:) = 300.

@@ -87,7 +87,10 @@ SUBROUTINE CoLMMAIN ( &
          ! SNICAR snow model related
            snw_rds,      ssno_lyr,     &
            mss_bcpho,    mss_bcphi,    mss_ocpho,    mss_ocphi,    &
-           mss_dst1,     mss_dst2,     mss_dst3,     mss_dst4,     &
+           mss_dst1,     mss_dst2,     mss_dst3,     mss_dst4,     mss_dst5,     &
+           !TODO@shuyang: need to tidy
+           bbl_eff_rad, ice_density, lnd_ice_bc, bbl_eff_rad_initial, ice_density_initial, lnd_ice_bc_initial, albice, bare_ice_flg, &
+           cellA_snow, bioA, cellV, bioV, ocV, growth_period, t_snowtop,  cellA_ice, growth_period_ice, pg_snow, &
 
          ! additional diagnostic variables for output
            laisun,       laisha,       rootr,        rootflux,     &
@@ -172,6 +175,7 @@ SUBROUTINE CoLMMAIN ( &
    USE MOD_Vars_PFTimeVariables
 #endif
    USE MOD_RainSnowTemp
+   USE MOD_SnowAlgae
 #ifdef HYPERSPECTRAL
    USE MOD_NetSolar_Hyper
 #else
@@ -379,7 +383,10 @@ SUBROUTINE CoLMMAIN ( &
         forc_hgt_q  ,&! observational height of humidity [m]
         forc_rhoair ,&! density air [kg/m3]
         forc_hpbl   ,&! atmospheric boundary layer height [m]
-        forc_aerdep(14)!atmospheric aerosol deposition data [kg/m/s]
+        forc_aerdep(16),&!atmospheric aerosol deposition data [kg m-2 s-1]  (dust05: 14->16)
+        bbl_eff_rad_initial(3) ,&!effective airbubble radii within the ice
+        ice_density_initial(3) ,&!ice density
+        lnd_ice_bc_initial(3)    !equivalent BC
 
 #if (defined CaMa_Flood) || (defined GridRiverLakeFlow)
    real(r8), intent(in)    :: fldfrc    !inundation fraction
@@ -437,15 +444,16 @@ SUBROUTINE CoLMMAIN ( &
         wa          ,&! water storage in aquifer [mm]
         wetwat      ,&! water storage in wetland [mm]
 
-        snw_rds   ( maxsnl+1:0 )      ,&! effective grain radius (col,lyr) [microns, m-6]
-        mss_bcpho ( maxsnl+1:0 )      ,&! mass of hydrophobic BC in snow  (col,lyr) [kg]
-        mss_bcphi ( maxsnl+1:0 )      ,&! mass of hydrophillic BC in snow (col,lyr) [kg]
-        mss_ocpho ( maxsnl+1:0 )      ,&! mass of hydrophobic OC in snow  (col,lyr) [kg]
-        mss_ocphi ( maxsnl+1:0 )      ,&! mass of hydrophillic OC in snow (col,lyr) [kg]
-        mss_dst1  ( maxsnl+1:0 )      ,&! mass of dust species 1 in snow  (col,lyr) [kg]
-        mss_dst2  ( maxsnl+1:0 )      ,&! mass of dust species 2 in snow  (col,lyr) [kg]
-        mss_dst3  ( maxsnl+1:0 )      ,&! mass of dust species 3 in snow  (col,lyr) [kg]
-        mss_dst4  ( maxsnl+1:0 )      ,&! mass of dust species 4 in snow  (col,lyr) [kg]
+        snw_rds   ( maxsnl+1:0 )      ,&! effective grain radius (col,lyr) [microns]
+        mss_bcpho ( maxsnl+1:0 )      ,&! mass of hydrophobic BC in snow  (col,lyr) [kg m-2]
+        mss_bcphi ( maxsnl+1:0 )      ,&! mass of hydrophilic BC in snow (col,lyr) [kg m-2]
+        mss_ocpho ( maxsnl+1:0 )      ,&! mass of hydrophobic OC in snow  (col,lyr) [kg m-2]
+        mss_ocphi ( maxsnl+1:0 )      ,&! mass of hydrophilic OC in snow (col,lyr) [kg m-2]
+        mss_dst1  ( maxsnl+1:0 )      ,&! mass of dust species 1 in snow  (col,lyr) [kg m-2]
+        mss_dst2  ( maxsnl+1:0 )      ,&! mass of dust species 2 in snow  (col,lyr) [kg m-2]
+        mss_dst3  ( maxsnl+1:0 )      ,&! mass of dust species 3 in snow  (col,lyr) [kg m-2]
+        mss_dst4  ( maxsnl+1:0 )      ,&! mass of dust species 4 in snow  (col,lyr) [kg m-2]
+        mss_dst5  ( maxsnl+1:0 )      ,&! mass of dust species 5 in snow  (col,lyr) [kg m-2]
         ssno_lyr  (2,2,maxsnl+1:1)    ,&! snow layer absorption [-]
 
         fveg        ,&! fraction of vegetation cover
@@ -466,7 +474,9 @@ SUBROUTINE CoLMMAIN ( &
         ssno(2,2)   ,&! ground snow absorption [-]
         thermk      ,&! canopy gap fraction for tir radiation
         extkb       ,&! (k, g(mu)/mu) direct solar extinction coefficient
-        extkd         ! diffuse and scattered diffuse PAR extinction coefficient
+        extkd       ,&! diffuse and scattered diffuse PAR extinction coefficient
+        albice(2,2) ,&! ice albedo [-]
+        bare_ice_flg  ! ice fraction [-]
 
 
 ! additional diagnostic variables for output
@@ -573,6 +583,14 @@ SUBROUTINE CoLMMAIN ( &
         fh          ,&! integral of profile function for heat
         fq            ! integral of profile function for moisture
 
+   real(r8), intent(inout) :: bbl_eff_rad         ( 3 )  !effective airbubble radii within the ice
+   real(r8), intent(inout) :: ice_density         ( 3 )  !ice density
+   real(r8), intent(inout) :: lnd_ice_bc          ( 3 )  !equivalent BC
+   !!!
+   real(r8), intent(inout) :: cellA_snow, bioA, cellV, bioV, ocV, growth_period, t_snowtop, growth_period_ice, cellA_ice
+
+   real(r8), intent(inout) :: pg_snow   ! snowfall onto ground including canopy runoff [kg/(m2 s)]
+
 !-------------------------- Local Variables ----------------------------
    logical  :: is_dry_lake
 
@@ -619,7 +637,6 @@ SUBROUTINE CoLMMAIN ( &
         t_precip    ,&! snowfall/rainfall temperature [kelvin]
         bifall      ,&! bulk density of newly fallen dry snow [kg/m3]
         pg_rain     ,&! rainfall onto ground including canopy runoff [kg/(m2 s)]
-        pg_snow     ,&! snowfall onto ground including canopy runoff [kg/(m2 s)]
         qintr_rain  ,&! rainfall interception (mm h2o/s)
         qintr_snow    ! snowfall interception (mm h2o/s)
 
@@ -637,7 +654,7 @@ SUBROUTINE CoLMMAIN ( &
    ! For SNICAR snow model
    !----------------------------------------------------------------------
    integer  snl_bef                    !number of snow layers
-   real(r8) forc_aer           ( 14 )  !aerosol deposition from atmosphere (grd,aer) [kg m-1 s-1]
+   real(r8) forc_aer           ( 16 )  !aerosol deposition from atmosphere (grd,aer) [kg m-2 s-1]  (dust05: 14->16)
    real(r8) snofrz       (maxsnl+1:0)  !snow freezing rate (col,lyr) [kg m-2 s-1]
    real(r8) t_soisno_    (maxsnl+1:1)  !soil + snow layer temperature [K]
    real(r8) dz_soisno_   (maxsnl+1:1)  !layer thickness (m)
@@ -677,6 +694,19 @@ SUBROUTINE CoLMMAIN ( &
          forc_aer(:) = forc_aerdep   ! read from outside forcing file
       ELSE
          forc_aer(:) = 0.            ! manual setting
+      ENDIF
+
+
+      ! bareice physical value
+      !TODO@shuyang: need we set
+      IF (DEF_GrIS_Readin) THEN
+         bbl_eff_rad(:) = bbl_eff_rad_initial  ! read from outside forcing file
+         ice_density(:) = ice_density_initial  ! read from outside forcing file
+         lnd_ice_bc(:)  = lnd_ice_bc_initial   ! read from outside forcing file
+      ELSE
+         bbl_eff_rad(:) = 436             ! manual setting
+         ice_density(:) = 753             ! manual setting
+         lnd_ice_bc (:) = 240             ! manual setting
       ENDIF
 
 
@@ -909,7 +939,7 @@ SUBROUTINE CoLMMAIN ( &
 ! SNICAR model variables
                  forc_aer          ,&
                  mss_bcpho(lbsn:0) ,mss_bcphi(lbsn:0) ,mss_ocpho(lbsn:0) ,mss_ocphi(lbsn:0) ,&
-                 mss_dst1(lbsn:0)  ,mss_dst2(lbsn:0)  ,mss_dst3(lbsn:0)  ,mss_dst4(lbsn:0)  ,&
+                 mss_dst1(lbsn:0)  ,mss_dst2(lbsn:0)  ,mss_dst3(lbsn:0)  ,mss_dst4(lbsn:0)  ,mss_dst5(lbsn:0)  ,&
 !  irrigation variables
                  qflx_irrig_drip=qflx_irrig_drip      ,qflx_irrig_flood=qflx_irrig_flood    ,&
                  qflx_irrig_paddy=qflx_irrig_paddy                                           )
@@ -944,7 +974,7 @@ SUBROUTINE CoLMMAIN ( &
 ! SNICAR model variables
                  forc_aer          ,&
                  mss_bcpho(lbsn:0) ,mss_bcphi(lbsn:0) ,mss_ocpho(lbsn:0) ,mss_ocphi(lbsn:0) ,&
-                 mss_dst1(lbsn:0)  ,mss_dst2(lbsn:0)  ,mss_dst3(lbsn:0)  ,mss_dst4(lbsn:0)  ,&
+                 mss_dst1(lbsn:0)  ,mss_dst2(lbsn:0)  ,mss_dst3(lbsn:0)  ,mss_dst4(lbsn:0)  ,mss_dst5(lbsn:0)  ,&
 !  irrigation variables
                  qflx_irrig_drip   =qflx_irrig_drip   ,qflx_irrig_flood  =qflx_irrig_drip   ,&
                  qflx_irrig_paddy  =qflx_irrig_paddy                                         )
@@ -967,7 +997,7 @@ SUBROUTINE CoLMMAIN ( &
                             z_soisno(lb:1),dz_soisno(lb:1),zi_soisno(lb-1:1),&
                             wliq_soisno(lb:1),wice_soisno(lb:1),t_soisno(lb:1),scv,snowdp,&
                             mss_bcpho(lb:0), mss_bcphi(lb:0), mss_ocpho(lb:0), mss_ocphi(lb:0),&
-                            mss_dst1(lb:0), mss_dst2(lb:0), mss_dst3(lb:0), mss_dst4(lb:0) )
+                            mss_dst1(lb:0), mss_dst2(lb:0), mss_dst3(lb:0), mss_dst4(lb:0), mss_dst5(lb:0) )
             ELSE
                CALL snowlayerscombine (lb,snl,&
                             z_soisno(lb:1),dz_soisno(lb:1),zi_soisno(lb-1:1),&
@@ -981,7 +1011,7 @@ SUBROUTINE CoLMMAIN ( &
                             z_soisno(lb:0),dz_soisno(lb:0),zi_soisno(lb-1:0),&
                             wliq_soisno(lb:0),wice_soisno(lb:0),t_soisno(lb:0),&
                             mss_bcpho(lb:0),mss_bcphi(lb:0),mss_ocpho(lb:0),mss_ocphi(lb:0),&
-                            mss_dst1(lb:0),mss_dst2(lb:0),mss_dst3(lb:0),mss_dst4(lb:0) )
+                            mss_dst1(lb:0),mss_dst2(lb:0),mss_dst3(lb:0),mss_dst4(lb:0),mss_dst5(lb:0) )
                ELSE
                   CALL snowlayersdivide (lb,snl,&
                             z_soisno(lb:0),dz_soisno(lb:0),zi_soisno(lb-1:0),&
@@ -1184,7 +1214,7 @@ SUBROUTINE CoLMMAIN ( &
                       ! SNICAR
                       forc_aer    ,&
                       mss_bcpho   ,mss_bcphi   ,mss_ocpho  ,mss_ocphi   ,&
-                      mss_dst1    ,mss_dst2    ,mss_dst3   ,mss_dst4     )
+                      mss_dst1    ,mss_dst2    ,mss_dst3   ,mss_dst4     ,mss_dst5     )
          ELSE
             CALL GLACIER_WATER (   nl_soil     ,maxsnl     ,deltim      ,&
                       z_soisno    ,dz_soisno   ,zi_soisno  ,t_soisno    ,&
@@ -1365,7 +1395,7 @@ SUBROUTINE CoLMMAIN ( &
               ! SNICAR model variables
               forc_aer     ,&
               mss_bcpho    ,mss_bcphi    ,mss_ocpho       ,mss_ocphi       ,&
-              mss_dst1     ,mss_dst2     ,mss_dst3        ,mss_dst4         )
+              mss_dst1     ,mss_dst2     ,mss_dst3        ,mss_dst4        ,mss_dst5         )
 
 #else
          CALL external_lake( &
@@ -1596,6 +1626,10 @@ SUBROUTINE CoLMMAIN ( &
          ! albedos
          ! we supposed CALL it every time-step, because
          ! other vegetation related parameters are needed to create
+         CALL Algae_Growth_Model(ipatch, patchtype, snowdp, t_soisno_, snl, &
+                                   pg_snow, solvd, solvi, solnd, solni, deltim, &
+                                   cellA_snow, bioA, cellV, bioV, ocV, growth_period, t_snowtop, growth_period_ice, cellA_ice)
+
          IF (doalb) THEN
 #ifdef HYPERSPECTRAL
             CALL albland_HiRes (ipatch, patchtype,deltim,&
@@ -1623,8 +1657,9 @@ SUBROUTINE CoLMMAIN ( &
                  wt,fsno,scv,scvold,sag,ssw,pg_snow,forc_t,t_grnd,t_soisno_,dz_soisno_,&
                  snl,wliq_soisno,wice_soisno,snw_rds,snofrz,&
                  mss_bcpho,mss_bcphi,mss_ocpho,mss_ocphi,&
-                 mss_dst1,mss_dst2,mss_dst3,mss_dst4,&
-                 alb,ssun,ssha,ssoi,ssno,ssno_lyr,thermk,extkb,extkd)
+                 mss_dst1,mss_dst2,mss_dst3,mss_dst4,mss_dst5,&
+                 alb,ssun,ssha,ssoi,ssno,ssno_lyr,thermk,extkb,extkd,&
+                 bbl_eff_rad,ice_density,lnd_ice_bc,albice,bare_ice_flg,idate,cellA_snow,cellA_ice,snowdp)
 #endif
          ENDIF
 

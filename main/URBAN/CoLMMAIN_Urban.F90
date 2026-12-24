@@ -55,6 +55,11 @@
 !  05/2023, Hua Yuan: Rename files and modules align with current
 !           version.
 !
+!  12/2026, Hua Yuan: Add building height standard deviation and maximum
+!           height, and support two-level building height decomposition
+!           in urban shortwave radiation accouting for non-uniform
+!           building height.
+!
 !-----------------------------------------------------------------------
 
    SUBROUTINE CoLMMAIN_Urban ( &
@@ -64,8 +69,8 @@
            patchlonr    ,patchlatr    ,patchclass   ,patchtype    ,&
 
          ! urban and lake depth
-           froof        ,flake        ,hroof        ,hroof_max    ,&
-           hroof_002    ,hroof_std    ,rur_b        ,hlr          ,&
+           froof        ,flake        ,hroof        ,hlr          ,&
+           hroof_std    ,hroof_max    ,hroof_002    ,rur_b        ,&
            fgper        ,em_roof      ,em_wall      ,em_gimp      ,&
            em_gper      ,cv_roof      ,cv_wall      ,cv_gimp      ,&
            tk_roof      ,tk_wall      ,tk_gimp      ,z_roof       ,&
@@ -137,7 +142,7 @@
          ! SNICAR snow model related
            snw_rds      ,ssno                                     ,&
            mss_bcpho    ,mss_bcphi    ,mss_ocpho    ,mss_ocphi    ,&
-           mss_dst1     ,mss_dst2     ,mss_dst3     ,mss_dst4     ,&
+           mss_dst1     ,mss_dst2     ,mss_dst3     ,mss_dst4, mss_dst5     ,&
 
 #if (defined CaMa_Flood) || (defined GridRiverLakeFlow)
            ! flood depth [mm], flood fraction[0-1],
@@ -234,9 +239,9 @@
         fgper                 ,&! impervious fraction to ground area [-]
         flake                 ,&! lake fraction to ground area [-]
         hroof                 ,&! average building height [m]
-        hroof_max             ,&
+        hroof_std             ,&! building height standard deviation [m]
+        hroof_max             ,&! maximum building height [m]
         hroof_002             ,&
-        hroof_std             ,&
         rur_b                 ,&
         hlr                   ,&! average building height to their side length [-]
         em_roof               ,&! emissivity of roof [-]
@@ -445,6 +450,7 @@
         mss_dst2  ( maxsnl+1:0 ) ,&! mass of dust species 2 in snow  (col,lyr) [kg]
         mss_dst3  ( maxsnl+1:0 ) ,&! mass of dust species 3 in snow  (col,lyr) [kg]
         mss_dst4  ( maxsnl+1:0 ) ,&! mass of dust species 4 in snow  (col,lyr) [kg]
+        mss_dst5  ( maxsnl+1:0 ) ,&! mass of dust species 5 in snow  (col,lyr) [kg]
         ssno   (2,2,maxsnl+1:1 ) ,&! snow layer absorption [-]
 
         fveg                  ,&! fraction of vegetation cover
@@ -709,7 +715,7 @@
 
    ! For SNICAR snow model
    !----------------------------------------------------------------------
-   real(r8) forc_aer        ( 14 )  !aerosol deposition from atmosphere model (grd,aer) [kg m-1 s-1]
+   real(r8) forc_aer        ( 16 )  !aerosol deposition from atmosphere model (grd,aer) [kg m-1 s-1]  (dust05: 14->16)
    real(r8) snofrz    (maxsnl+1:0)  !snow freezing rate (col,lyr) [kg m-2 s-1]
    real(r8) sabg_lyr  (maxsnl+1:1)  !snow layer absorption [W/m-2]
 
@@ -1106,7 +1112,7 @@
 ! SNICAR model variables
          forc_aer                                                                       ,&
          mss_bcpho(lbsn:0)  ,mss_bcphi(lbsn:0)  ,mss_ocpho(lbsn:0)  ,mss_ocphi(lbsn:0)  ,&
-         mss_dst1 (lbsn:0)  ,mss_dst2 (lbsn:0)  ,mss_dst3 (lbsn:0)  ,mss_dst4 (lbsn:0)  ,&
+         mss_dst1 (lbsn:0)  ,mss_dst2 (lbsn:0)  ,mss_dst3 (lbsn:0)  ,mss_dst4 (lbsn:0), mss_dst5 (lbsn:0)  ,&
 ! END SNICAR model variables
 
          ! output
@@ -1316,7 +1322,7 @@
       ! we supposed call it every time-step, because
       ! other vegetation related parameters are needed to create
 
-      CALL alburban (ipatch,froof,fgper,flake,hlr,hroof,&
+      CALL alburban (ipatch,froof,fgper,flake,hlr,hroof,hroof_std,hroof_max,&
                      alb_roof,alb_wall,alb_gimp,alb_gper,&
                      rho,tau,fveg,(htop+hbot)/2.,lai,sai,fwet_snow,coszen,fwsun,tlake,&
                      fsno_roof,fsno_gimp,fsno_gper,fsno_lake,&

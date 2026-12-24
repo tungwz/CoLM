@@ -71,6 +71,7 @@ MODULE MOD_Lulcc_Vars_TimeVariables
    real(r8), allocatable :: mss_dst2_      (:,:)  !mass of dust species 2 in snow  (col,lyr) [kg]
    real(r8), allocatable :: mss_dst3_      (:,:)  !mass of dust species 3 in snow  (col,lyr) [kg]
    real(r8), allocatable :: mss_dst4_      (:,:)  !mass of dust species 4 in snow  (col,lyr) [kg]
+   real(r8), allocatable :: mss_dst5_      (:,:)  !mass of dust species 5 in snow  (col,lyr) [kg]
    real(r8), allocatable :: ssno_lyr_  (:,:,:,:)  !snow layer absorption [-]
 
    ! Additional variables required by regional model (such as WRF ) RSM)
@@ -288,6 +289,7 @@ CONTAINS
             allocate (mss_dst2_         (maxsnl+1:0,numpatch))
             allocate (mss_dst3_         (maxsnl+1:0,numpatch))
             allocate (mss_dst4_         (maxsnl+1:0,numpatch))
+            allocate (mss_dst5_         (maxsnl+1:0,numpatch))
             allocate (ssno_lyr_     (2,2,maxsnl+1:1,numpatch))
 
             allocate (trad_                        (numpatch))
@@ -482,6 +484,7 @@ ENDIF
          mss_dst2_     = mss_dst2
          mss_dst3_     = mss_dst3
          mss_dst4_     = mss_dst4
+         mss_dst5_     = mss_dst5
          ssno_lyr_     = ssno_lyr
 
          trad_         = trad
@@ -793,6 +796,7 @@ ENDIF
                      mss_dst2    (:,np) = mss_dst2_    (:,np_)
                      mss_dst3    (:,np) = mss_dst3_    (:,np_)
                      mss_dst4    (:,np) = mss_dst4_    (:,np_)
+                     mss_dst5    (:,np) = mss_dst5_    (:,np_)
                      ssno_lyr(2,2,:,np) = ssno_lyr_(2,2,:,np_)
 
                      trad          (np) = trad_          (np_)
@@ -1070,6 +1074,7 @@ ENDIF
             deallocate (mss_dst2_        )
             deallocate (mss_dst3_        )
             deallocate (mss_dst4_        )
+            deallocate (mss_dst5_        )
             deallocate (ssno_lyr_        )
 
             deallocate (trad_            )

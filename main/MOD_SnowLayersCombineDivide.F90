@@ -698,7 +698,7 @@ CONTAINS
 
 ! Aerosol Fluxes (Jan. 07, 2023)
               mss_bcpho, mss_bcphi, mss_ocpho, mss_ocphi,&
-              mss_dst1 , mss_dst2 , mss_dst3 , mss_dst4 )
+              mss_dst1 , mss_dst2 , mss_dst3 , mss_dst4, mss_dst5 )
 ! Aerosol Fluxes (Jan. 07, 2023)
 
 
@@ -739,7 +739,8 @@ CONTAINS
         mss_dst1  (lb:0), &! mass of dust species 1 in snow  (col,lyr) [kg]
         mss_dst2  (lb:0), &! mass of dust species 2 in snow  (col,lyr) [kg]
         mss_dst3  (lb:0), &! mass of dust species 3 in snow  (col,lyr) [kg]
-        mss_dst4  (lb:0)   ! mass of dust species 4 in snow  (col,lyr) [kg]
+        mss_dst4  (lb:0), &! mass of dust species 4 in snow  (col,lyr) [kg]
+        mss_dst5  (lb:0)   ! mass of dust species 5 in snow  (col,lyr) [kg]
 ! Aerosol Fluxes (Jan. 07, 2023)
 
 !-------------------------- Local Variables ----------------------------
@@ -777,6 +778,7 @@ CONTAINS
                mss_dst2 (j+1) = mss_dst2 (j+1)  + mss_dst2 (j)
                mss_dst3 (j+1) = mss_dst3 (j+1)  + mss_dst3 (j)
                mss_dst4 (j+1) = mss_dst4 (j+1)  + mss_dst4 (j)
+               mss_dst5 (j+1) = mss_dst5 (j+1)  + mss_dst5 (j)
             ENDIF
 !Aerosol Fluxes (January 07, 2023)
 
@@ -798,6 +800,7 @@ CONTAINS
                   mss_dst2 (i) = mss_dst2 (i-1)
                   mss_dst3 (i) = mss_dst3 (i-1)
                   mss_dst4 (i) = mss_dst4 (i-1)
+                  mss_dst5 (i) = mss_dst5 (i-1)
 !Aerosol Fluxes (January 07, 2023)
                ENDDO
             ENDIF
@@ -822,6 +825,7 @@ CONTAINS
          mss_dst2 (:) = 0._r8
          mss_dst3 (:) = 0._r8
          mss_dst4 (:) = 0._r8
+         mss_dst5 (:) = 0._r8
 !Aerosol Fluxes (January 07, 2023)
 
 !*       write(6,*) 'all snow has gone'
@@ -856,6 +860,7 @@ CONTAINS
          mss_dst2 (:) = 0._r8
          mss_dst3 (:) = 0._r8
          mss_dst4 (:) = 0._r8
+         mss_dst5 (:) = 0._r8
 !Aerosol Fluxes (January 07, 2023)
 
 ! the liquid water assumed ponding on soil surface
@@ -908,6 +913,7 @@ CONTAINS
                   mss_dst2 (j) = mss_dst2 (j)  + mss_dst2 (l)
                   mss_dst3 (j) = mss_dst3 (j)  + mss_dst3 (l)
                   mss_dst4 (j) = mss_dst4 (j)  + mss_dst4 (l)
+                  mss_dst5 (j) = mss_dst5 (j)  + mss_dst5 (l)
 !Aerosol Fluxes (January 07, 2023)
 
 
@@ -929,6 +935,7 @@ CONTAINS
                         mss_dst2 (k) = mss_dst2 (k-1)
                         mss_dst3 (k) = mss_dst3 (k-1)
                         mss_dst4 (k) = mss_dst4 (k-1)
+                        mss_dst5 (k) = mss_dst5 (k-1)
 !Aerosol Fluxes (January 07, 2023)
                      ENDDO
                   ENDIF
@@ -967,7 +974,7 @@ CONTAINS
 
 ! Aerosol Fluxes (Jan. 07, 2023)
                                        mss_bcpho, mss_bcphi, mss_ocpho, mss_ocphi,&
-                                       mss_dst1 , mss_dst2 , mss_dst3 , mss_dst4 )
+                                       mss_dst1 , mss_dst2 , mss_dst3 , mss_dst4, mss_dst5 )
 ! Aerosol Fluxes (Jan. 07, 2023)
 
 
@@ -1002,7 +1009,8 @@ CONTAINS
         mss_dst1  (lb:0), &! mass of dust species 1 in snow  (col,lyr) [kg]
         mss_dst2  (lb:0), &! mass of dust species 2 in snow  (col,lyr) [kg]
         mss_dst3  (lb:0), &! mass of dust species 3 in snow  (col,lyr) [kg]
-        mss_dst4  (lb:0)   ! mass of dust species 4 in snow  (col,lyr) [kg]
+        mss_dst4  (lb:0), &! mass of dust species 4 in snow  (col,lyr) [kg]
+        mss_dst5  (lb:0)   ! mass of dust species 5 in snow  (col,lyr) [kg]
 ! Aerosol Fluxes (Jan. 07, 2023)
 
 !-------------------------- Local Variables ----------------------------
@@ -1020,8 +1028,8 @@ CONTAINS
    real(r8) zwice,zwliq,propor
 
 !Aerosol Fluxes (January 07, 2023)
-   real(r8) mss_aerosol(5,8)
-   real(r8) z_mss_aerosol(8)
+   real(r8) mss_aerosol(5,9)
+   real(r8) z_mss_aerosol(9)
 !Aerosol Fluxes (January 07, 2023)
 
 !-----------------------------------------------------------------------
@@ -1042,6 +1050,7 @@ CONTAINS
          mss_aerosol(k, 6) = mss_dst2 (k+snl)
          mss_aerosol(k, 7) = mss_dst3 (k+snl)
          mss_aerosol(k, 8) = mss_dst4 (k+snl)
+         mss_aerosol(k, 9) = mss_dst5 (k+snl)
 !Aerosol Fluxes (January 07, 2023)
 
       ENDDO
@@ -1272,6 +1281,7 @@ CONTAINS
          mss_dst2 (k) = mss_aerosol(k - snl, 6)
          mss_dst3 (k) = mss_aerosol(k - snl, 7)
          mss_dst4 (k) = mss_aerosol(k - snl, 8)
+         mss_dst5 (k) = mss_aerosol(k - snl, 9)
 !Aerosol Fluxes (January 07, 2023)
 
          t_soisno(k)  = tsno (k - snl)

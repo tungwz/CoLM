@@ -202,7 +202,7 @@ CONTAINS
    END SUBROUTINE read_5x5_data_int32
 
    ! -----
-   SUBROUTINE read_5x5_data_real8 (dir_5x5, sfx, grid, dataname, rdata)
+   SUBROUTINE read_5x5_data_real8 (dir_5x5, sfx, grid, dataname, rdata, defval)
 
    USE MOD_Precision
    USE MOD_SPMD_Task
@@ -218,13 +218,14 @@ CONTAINS
 
    character (len=*), intent(in) :: dataname
    type (block_data_real8_2d), intent(inout) :: rdata
+   real(r8), intent(in), optional :: defval
 
    ! Local variables
    integer :: nxbox, nybox, nxglb, nyglb
    integer :: iblkme, iblk, jblk, isouth, inorth, iwest, ieast, ibox, jbox, ibox0
    integer :: i0, i1, j0, j1, il0, il1, jl0, jl1
    character(len=256) :: file_5x5
-   integer :: ncid, varid
+   integer :: ncid, varid, status
    real(r8), allocatable :: dcache(:,:)
    logical :: fexists
 
@@ -264,16 +265,19 @@ CONTAINS
 
                inquire(file=file_5x5, exist=fexists)
                IF (fexists) THEN
-                  allocate (dcache (i1-i0+1,j1-j0+1))
-
                   CALL nccheck( nf90_open(trim(file_5x5), NF90_NOWRITE, ncid) )
-                  CALL nccheck( nf90_inq_varid(ncid, trim(dataname), varid) )
-                  CALL nccheck( nf90_get_var(ncid, varid, dcache, (/i0,j0/), (/i1-i0+1,j1-j0+1/)) )
+                  status = nf90_inq_varid(ncid, trim(dataname), varid)
+                  IF (status == nf90_noerr) THEN
+                     allocate (dcache (i1-i0+1,j1-j0+1))
+                     CALL nccheck( nf90_get_var(ncid, varid, dcache, (/i0,j0/), (/i1-i0+1,j1-j0+1/)) )
+                     rdata%blk(iblk,jblk)%val(il0:il1,jl0:jl1) = dcache
+                     deallocate(dcache)
+                  ELSE IF (present(defval) .and. status == NF90_ENOTVAR) THEN
+                     rdata%blk(iblk,jblk)%val(il0:il1,jl0:jl1) = defval
+                  ELSE
+                     CALL nccheck(status)
+                  ENDIF
                   CALL nccheck( nf90_close(ncid) )
-
-                  rdata%blk(iblk,jblk)%val(il0:il1,jl0:jl1) = dcache
-
-                  deallocate(dcache)
                ENDIF
 
                IF (jbox == -1) EXIT

@@ -155,7 +155,7 @@ PROGRAM CoLMINI
 
       ! Read in SNICAR optical and aging parameters
       IF (DEF_USE_SNICAR) THEN
-         CALL SnowOptics_init( DEF_file_snowoptics ) ! SNICAR optical parameters
+         CALL SnowOptics_init( DEF_file_snowoptics, DEF_file_icephyprop ) ! SNICAR optical parameters
          CALL SnowAge_init( DEF_file_snowaging )     ! SNICAR aging   parameters
       ENDIF
 

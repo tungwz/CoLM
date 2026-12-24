@@ -24,6 +24,7 @@ MODULE MOD_UrbanIniTimeVariable
 CONTAINS
 
    SUBROUTINE UrbanIniTimeVar(ipatch,froof,fgper,flake,hlr,hroof,&
+                    hroof_std,hroof_max,&
                     alb_roof,alb_wall,alb_gimp,alb_gper,&
                     rho,tau,fveg,htop,hbot,lai,sai,coszen,&
                     fsno_roof,fsno_gimp,fsno_gper,fsno_lake,&
@@ -45,7 +46,9 @@ CONTAINS
          fgper,         &! impervious ground weight fraction
          flake,         &! lake fraction
          hlr,           &! average building height to their side length
-         hroof           ! average building height
+         hroof,         &! average building height
+         hroof_std,     &! building height standard deviation
+         hroof_max       ! maximum building height
 
    real(r8), intent(in) :: &
          alb_roof(2,2), &! roof albedo (iband,direct/diffuse)
@@ -116,7 +119,7 @@ CONTAINS
       hveg        = min(hroof, (htop+hbot)/2.)
 
       ! urban surface albedo
-      CALL alburban (ipatch,froof,fgper,flake,hlr,hroof,&
+      CALL alburban (ipatch,froof,fgper,flake,hlr,hroof,hroof_std,hroof_max,&
                      alb_roof,alb_wall,alb_gimp,alb_gper,&
                      rho,tau,fveg,hveg,lai,sai,fwet_snow,max(0.01,coszen),fwsun,tlake,&
                      fsno_roof,fsno_gimp,fsno_gper,fsno_lake,&

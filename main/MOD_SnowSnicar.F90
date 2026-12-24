@@ -23,12 +23,17 @@ MODULE MOD_SnowSnicar
 !
 ! !REVISIONS:
 !  Yongjiu Dai, and Hua Yuan, December, 2022 : ASSEMBLING and FITTING
-!
+!  Shuyang Guo, December, 2026: coupled SNICAR-ADv4 land-ice radiative
+!  transfer with seasonal bare-ice physics, added snow/ice algae effects,
+!  and extended aerosol optics to include the fifth dust size bin.
 !-----------------------------------------------------------------------
 ! !USES:
    USE MOD_Precision
-   USE MOD_Vars_Global, only: maxsnl
+   USE MOD_Vars_Global, only: maxsnl, nl_soil
    USE MOD_SPMD_Task
+   USE MOD_TimeManager
+   USE MOD_Namelist, only: use_snicar_lndice, use_snicar_algae
+   USE MOD_SnowAlgae, only: Algae_Growth_Model
 
    IMPLICIT NONE
 ! SAVE
@@ -45,7 +50,8 @@ MODULE MOD_SnowSnicar
    logical, parameter :: use_extrasnowlayers = .false.
    character(len=256), parameter :: snow_shape = 'sphere'        ! (=1), 'spheroid'(=2), 'hexagonal_plate'(=3), 'koch_snowflake'(=4)
    logical, parameter :: use_dust_snow_internal_mixing = .false.
-   character(len=256), parameter :: snicar_atm_type = 'default'  ! Atmospheric profile used to obtain surface-incident spectral flux distribution
+   logical, parameter :: use_BC_snow_internal_mixing = .false.   !Apr. 4, 2024
+   character(len=256), parameter :: snicar_atm_type = 'mid-latitude_winter'  ! Atmospheric profile used to obtain surface-incident spectral flux distribution
                                                                  ! and subsequent broadband albedo
                                                                  ! = 'mid-latitude_winter'  ! => 1
                                                                  ! = 'mid-latitude_summer'  ! => 2
@@ -53,23 +59,28 @@ MODULE MOD_SnowSnicar
                                                                  ! = 'sub-Arctic_summer'    ! => 4
                                                                  ! = 'summit_Greenland'     ! => 5 (sub-Arctic summer, surface pressure of 796hPa)
                                                                  ! = 'high_mountain'        ! => 6 (summer, surface pressure of 556 hPa)
+
 !DAI, Dec. 29, 2022
 !-----------------------------------------------------------------------
 
    ! !PUBLIC MEMBER FUNCTIONS:
    PUBLIC :: SNICAR_RT        ! Snow albedo and vertically-resolved solar absorption
    PUBLIC :: SNICAR_AD_RT     ! Snow albedo and vertically-resolved solar absorption by adding-doubling solution
-                              ! To USE this subroutine, set use_snicar_ad = true
+                              ! To use this subroutine, set use_snicar_ad = true
    PUBLIC :: SnowAge_grain    ! Snow effective grain size evolution
    PUBLIC :: SnowAge_init     ! Initial read in of snow-aging file
    PUBLIC :: SnowOptics_init  ! Initial read in of snow-optics file
-   !
+
+   !PUBLIC :: BareIceGrd
+   !PUBLIC :: get_curr_date    ! return date components at END of current timestep
+
    ! !PUBLIC DATA MEMBERS:
-   integer,  PUBLIC, parameter :: sno_nbr_aer = 8         ! number of aerosol species in snowpack
+   integer,  PUBLIC, parameter :: sno_nbr_aer = 9         ! number of aerosol species in snowpack (dust05 added)
                                                           ! (indices described above) [nbr]
    logical,  PUBLIC, parameter :: DO_SNO_OC   = .false.   ! parameter to include organic carbon (OC)
                                                           ! in snowpack radiative calculations
    logical,  PUBLIC, parameter :: DO_SNO_AER  = .true.    ! parameter to include aerosols in snowpack radiative calculations
+
    ! !PRIVATE DATA MEMBERS:
    integer,  parameter :: numrad_snw     = 5              ! number of spectral bands used in snow model [nbr]
    integer,  parameter :: nir_bnd_bgn    = 2              ! first band index in near-IR spectrum [idx]
@@ -128,6 +139,17 @@ MODULE MOD_SnowSnicar
    real(r8), allocatable :: ss_alb_snw_drc     (:,:) ! (idx_Mie_snw_mx,numrad_snw);
    real(r8), allocatable :: asm_prm_snw_drc    (:,:) ! (idx_Mie_snw_mx,numrad_snw);
    real(r8), allocatable :: ext_cff_mss_snw_drc(:,:) ! (idx_Mie_snw_mx,numrad_snw);
+   real(r8), allocatable :: sca_cff_vlm_airbbl(:,:)
+   real(r8), allocatable :: asm_prm_airbbl(:,:)
+
+!   integer,  parameter :: num_mons = 324
+!   integer,  parameter :: num_lats = 360
+!   integer,  parameter :: num_lons = 720
+!   real(r8) :: ice_density(num_lons,num_lats,num_mons)
+!   real(r8) :: bbl_eff_rad(num_lons,num_lats,num_mons)
+!   real(r8) :: lnd_ice_bc(num_lons,num_lats,num_mons)
+!   real(r8) :: smap1_lat(num_lats)
+!   real(r8) :: smap1_lon(num_lons)
 
    ! diffuse radiation weighted ice optical properties
    real(r8), allocatable :: ss_alb_snw_dfs     (:,:) ! (idx_Mie_snw_mx,numrad_snw);
@@ -211,6 +233,9 @@ MODULE MOD_SnowSnicar
    real(r8), allocatable :: ss_alb_dst4     (:) ! (numrad_snw);
    real(r8), allocatable :: asm_prm_dst4    (:) ! (numrad_snw);
    real(r8), allocatable :: ext_cff_mss_dst4(:) ! (numrad_snw);
+   real(r8), allocatable :: ss_alb_dst5     (:) ! (numrad_snw);
+   real(r8), allocatable :: asm_prm_dst5    (:) ! (numrad_snw);
+   real(r8), allocatable :: ext_cff_mss_dst5(:) ! (numrad_snw);
 
 #ifdef MODAL_AER
    ! Absorption enhancement factors for within-ice BC
@@ -312,8 +337,8 @@ CONTAINS
    ! Other local variables
    integer :: APRX_TYP                            ! two-stream approximation type
                                                   ! (1=Eddington, 2=Quadrature, 3=Hemispheric Mean) [nbr]
-   integer :: DELTA                               ! flag to USE Delta approximation (Joseph, 1976)
-                                                  ! (1= USE, 0= don't USE)
+   integer :: DELTA                               ! flag to use Delta approximation (Joseph, 1976)
+                                                  ! (1= use, 0= don't use)
    real(r8):: flx_wgt(1:numrad_snw)               ! weights applied to spectral bands,
                                                   ! specific to direct and diffuse cases (bnd) [frc]
 
@@ -418,7 +443,7 @@ CONTAINS
       pi = SHR_CONST_PI
       nint_snw_rds_min = nint(snw_rds_min)
 
-      ! always USE Delta approximation for snow
+      ! always use Delta approximation for snow
       DELTA = 1
 
       ! (when called from CSIM, there is only one column)
@@ -517,7 +542,7 @@ CONTAINS
          !  - sum of all VIS bands must equal 1
          !  - sum of all NIR bands must equal 1
          !
-         ! Spectral bands (5-band CASE)
+         ! Spectral bands (5-band case)
          !  Band 1: 0.3-0.7um (VIS)
          !  Band 2: 0.7-1.0um (NIR)
          !  Band 3: 1.0-1.2um (NIR)
@@ -700,6 +725,9 @@ CONTAINS
                ss_alb_aer_lcl(8)        = ss_alb_dst4(bnd_idx)
                asm_prm_aer_lcl(8)       = asm_prm_dst4(bnd_idx)
                ext_cff_mss_aer_lcl(8)   = ext_cff_mss_dst4(bnd_idx)
+               ss_alb_aer_lcl(9)        = ss_alb_dst5(bnd_idx)
+               asm_prm_aer_lcl(9)       = asm_prm_dst5(bnd_idx)
+               ext_cff_mss_aer_lcl(9)   = ext_cff_mss_dst5(bnd_idx)
 
 
                ! 1. snow and aerosol layer column mass (L_snw, L_aer [kg/m^2])
@@ -983,7 +1011,7 @@ CONTAINS
 
                   ! changed on 20070408:
                   ! OK to put absorbed energy in the fictitous snow layer because routine SurfaceRadiation
-                  ! handles the CASE of no snow layers. Then, IF a snow layer is addded between now and
+                  ! handles the case of no snow layers. Then, IF a snow layer is addded between now and
                   ! SurfaceRadiation (called in CanopyHydrology), absorbed energy will be properly distributed.
                   flx_abs_lcl(0,bnd_idx) = F_abs(0)
                   flx_abs_lcl(1,bnd_idx) = F_btm_net
@@ -1134,10 +1162,12 @@ CONTAINS
    !-----------------------------------------------------------------------
 
 
-   SUBROUTINE SNICAR_AD_RT (flg_snw_ice, flg_slr_in, &
+   SUBROUTINE SNICAR_AD_RT ( ipatch, flg_snw_ice, flg_slr_in, &
                             coszen, snl, h2osno, frac_sno, &
                             h2osno_liq, h2osno_ice, snw_rds, &
-                            mss_cnc_aer_in, albsfc, albout, flx_abs)
+                            mss_cnc_aer_in, albsfc, albout, flx_abs, &
+                            idate, patchtype, lnd_ice_flg, bbl_eff_rad, ice_density, lnd_ice_bc, bare_ice_albout, cellA_snow, cellA_ice, snowdp)
+
 !-----------------------------------------------------------------------
 !
 ! !DESCRIPTION:
@@ -1154,7 +1184,7 @@ CONTAINS
 !  radiative transfer models for unified treatment of cryospheric surfaces
 !  in ESMs, in review, 2019
 !
-!  To USE this subtroutine, set use_snicar_ad = true in ELM
+!  To use this subtroutine, set use_snicar_ad = true in ELM
 !
 !  IF config_use_snicar_ad = true in MPAS-seaice
 !  Snow on land and snow on sea ice will be treated
@@ -1165,57 +1195,90 @@ CONTAINS
 ! !USES:
 !-----------------------------------------------------------------------
 ! !ARGUMENTS:
+     USE MOD_TimeManager
 
-   IMPLICIT NONE
+     IMPLICIT NONE
 
-   integer  , intent(in)  :: flg_snw_ice                  ! flag: =1 when called from CLM, =2 when called from CSIM
-   integer  , intent(in)  :: flg_slr_in                   ! flag: =1 for direct-beam incident flux,=2 for diffuse incident flux
-   real(r8) , intent(in)  :: coszen          ! cosine of solar zenith angle for next time step (col) [unitless]
+     integer  , intent(in)  :: ipatch                        ! land patch index (col) [nbr]
+     integer  , intent(in)  :: flg_snw_ice                  ! flag: =1 when called from CLM, =2 when called from CSIM
+     integer  , intent(in)  :: flg_slr_in                   ! flag: =1 for direct-beam incident flux,=2 for diffuse incident flux
+     real(r8) , intent(in)  :: coszen          ! cosine of solar zenith angle for next time step (col) [unitless]
 
-   integer  , intent(in)  :: snl             !  negative number of snow layers (col) [nbr]
-   real(r8) , intent(in)  :: h2osno          !  snow liquid water equivalent (col) [kg/m2]
-   real(r8) , intent(in)  :: frac_sno        !  fraction of ground covered by snow (0 to 1)
+     integer  , intent(in)  :: snl             !  negative number of snow layers (col) [nbr]
+     real(r8) , intent(in)  :: h2osno          !  snow liquid water equivalent (col) [kg/m2]
+     real(r8) , intent(in)  :: frac_sno        !  fraction of ground covered by snow (0 to 1)
 
-   real(r8) , intent(in)  :: h2osno_liq     ( maxsnl+1:0 )   ! liquid water content (col,lyr) [kg/m2]
-   real(r8) , intent(in)  :: h2osno_ice     ( maxsnl+1:0 )   ! ice content (col,lyr) [kg/m2]
-   integer  , intent(in)  :: snw_rds        ( maxsnl+1:0 )   ! snow effective radius (col,lyr) [microns, m^-6]
-   real(r8) , intent(in)  :: mss_cnc_aer_in ( maxsnl+1:0 , 1:sno_nbr_aer ) ! mass concentration of all aerosol species (col,lyr,aer) [kg/kg]
-   real(r8) , intent(in)  :: albsfc         ( 1:numrad )     ! albedo of surface underlying snow (col,bnd) [frc]
-   real(r8) , intent(out) :: albout         ( 1:numrad )     ! snow albedo, averaged into 2 bands (=0 IF no sun or no snow) (col,bnd) [frc]
-   real(r8) , intent(out) :: flx_abs        ( maxsnl+1:1 , 1:numrad ) ! absorbed flux in each layer per unit flux incident (col, lyr, bnd)
-   !
-   ! !LOCAL VARIABLES:
-   !
-   ! variables for snow radiative transfer calculations
+     real(r8) , intent(in)  :: h2osno_liq     ( maxsnl+1:nl_soil )   ! liquid water content (col,lyr) [kg/m2]
+     real(r8) , intent(in)  :: h2osno_ice     ( maxsnl+1:nl_soil )   ! ice content (col,lyr) [kg/m2]
+     integer  , intent(in)  :: snw_rds        ( maxsnl+1:0 )   ! snow effective radius (col,lyr) [microns, m^-6]
+     real(r8) , intent(in)  :: mss_cnc_aer_in ( maxsnl+1:0 , 1:sno_nbr_aer ) ! mass concentration of all aerosol species (col,lyr,aer) [kg/kg]
+     real(r8) , intent(in)  :: albsfc         ( 1:numrad )     ! albedo of surface underlying snow (col,bnd) [frc]
+     real(r8) , intent(out) :: albout         ( 1:numrad )     ! snow albedo, averaged into 2 bands (=0 IF no sun or no snow) (col,bnd) [frc]
+     real(r8) , intent(out) :: flx_abs        ( maxsnl+1:1 , 1:numrad ) ! absorbed flux in each layer per unit flux incident (col, lyr, bnd)
 
-   ! Local variables representing single-column values of arrays:
-   integer :: snl_lcl                                   ! negative number of snow layers [nbr]
-   integer :: snw_rds_lcl(maxsnl+1:0)                   ! snow effective radius [m^-6]
-   real(r8):: flx_slrd_lcl(1:numrad_snw)                ! direct beam incident irradiance [W/m2] (set to 1)
-   real(r8):: flx_slri_lcl(1:numrad_snw)                ! diffuse incident irradiance [W/m2] (set to 1)
-   real(r8):: mss_cnc_aer_lcl(maxsnl+1:0,1:sno_nbr_aer) ! aerosol mass concentration (lyr,aer_nbr) [kg/kg]
-   real(r8):: h2osno_lcl                                ! total column snow mass [kg/m2]
-   real(r8):: h2osno_liq_lcl(maxsnl+1:0)                ! liquid water mass [kg/m2]
-   real(r8):: h2osno_ice_lcl(maxsnl+1:0)                ! ice mass [kg/m2]
-   real(r8):: albsfc_lcl(1:numrad_snw)                  ! albedo of underlying surface [frc]
-   real(r8):: ss_alb_snw_lcl(maxsnl+1:0)                ! single-scatter albedo of ice grains (lyr) [frc]
-   real(r8):: asm_prm_snw_lcl(maxsnl+1:0)               ! asymmetry parameter of ice grains (lyr) [frc]
-   real(r8):: ext_cff_mss_snw_lcl(maxsnl+1:0)           ! mass extinction coefficient of ice grains (lyr) [m2/kg]
-   real(r8):: ss_alb_aer_lcl(sno_nbr_aer)               ! single-scatter albedo of aerosol species (aer_nbr) [frc]
-   real(r8):: asm_prm_aer_lcl(sno_nbr_aer)              ! asymmetry parameter of aerosol species (aer_nbr) [frc]
-   real(r8):: ext_cff_mss_aer_lcl(sno_nbr_aer)          ! mass extinction coefficient of aerosol species (aer_nbr) [m2/kg]
+     integer  , intent(in)  :: idate(3)
+     integer  , intent(in)  :: patchtype  ! land patch type (0=soil, 1=urban or built-up, 2=wetland, 3=land ice, 4=deep lake)
+     integer  , intent(out) :: lnd_ice_flg
+     real(r8) , intent(inout)  :: bbl_eff_rad(3)   ! effective airbubble radii within the ice
+     real(r8) , intent(inout)  :: ice_density(3)   ! ice density
+     real(r8) , intent(inout)  :: lnd_ice_bc(3)    ! equivalent BC
+     real(r8) , intent(out) :: bare_ice_albout( 1:numrad )     ! ICE albedo, averaged into 2 bands (=0 IF no sun or no snow) (col,bnd) [frc]
+
+     real(r8) , intent(in) :: cellA_snow, cellA_ice, snowdp
+
+
+     ! !LOCAL VARIABLES:
+     !
+     ! variables for snow radiative transfer calculations
+
+
+     integer, parameter :: nlevice = nl_soil                 !   nl_soil = 10
+
+
+     ! Local variables representing single-column values of arrays:
+     integer :: snl_lcl                                   ! negative number of snow layers [nbr]
+     integer :: snw_rds_lcl(maxsnl+1:nlevice)                   ! snow effective radius [m^-6]
+     real(r8):: flx_slrd_lcl(1:numrad_snw)                ! direct beam incident irradiance [W/m2] (set to 1)
+     real(r8):: flx_slri_lcl(1:numrad_snw)                ! diffuse incident irradiance [W/m2] (set to 1)
+     real(r8):: mss_cnc_aer_lcl(maxsnl+1:nlevice,1:sno_nbr_aer) ! aerosol mass concentration (lyr,aer_nbr) [kg/kg]
+     real(r8):: h2osno_lcl                                ! total column snow mass [kg/m2]
+     real(r8):: h2osno_liq_lcl(maxsnl+1:nlevice)                ! liquid water mass [kg/m2]
+     real(r8):: h2osno_ice_lcl(maxsnl+1:nlevice)                ! ice mass [kg/m2]
+     real(r8):: albsfc_lcl(1:numrad_snw)                  ! albedo of underlying surface [frc]
+     real(r8):: ss_alb_snw_lcl(maxsnl+1:nlevice)                ! single-scatter albedo of ice grains (lyr) [frc]
+     real(r8):: asm_prm_snw_lcl(maxsnl+1:nlevice)               ! asymmetry parameter of ice grains (lyr) [frc]
+     real(r8):: ext_cff_mss_snw_lcl(maxsnl+1:nlevice)           ! mass extinction coefficient of ice grains (lyr) [m2/kg]
+     real(r8):: ss_alb_aer_lcl(sno_nbr_aer)               ! single-scatter albedo of aerosol species (aer_nbr) [frc]
+     real(r8):: asm_prm_aer_lcl(sno_nbr_aer)              ! asymmetry parameter of aerosol species (aer_nbr) [frc]
+     real(r8):: ext_cff_mss_aer_lcl(sno_nbr_aer)          ! mass extinction coefficient of aerosol species (aer_nbr) [m2/kg]
+
+     real(r8):: sca_cff_vlm_airbbl_lcl(maxsnl+1:nlevice)! air-bubble scattering coefficient (lyr)
+     real(r8):: abs_cff_mss_ice_lcl(maxsnl+1:nlevice)
+     real(r8):: vlm_frac_air(maxsnl+1:nlevice)
+     real(r8):: abs_cff_mss_ice(1:numrad_snw)
+     real(r8):: refindx_re(1:numrad_snw)
+     real(r8):: refindx_im(1:numrad_snw)
+     real(r8):: dif_a(1:numrad_snw)
+     real(r8):: dif_b(1:numrad_snw)
+     real(r8):: rhos                                     ! snow / ice density [kg m-3]
+     real(r8):: h2osoi_ice_lcl(maxsnl+1:nlevice)       ! ice mass [kg/m2]
+     real(r8):: h2osoi_liq_lcl(maxsnl+1:nlevice)       ! liquid water mass [kg/m2]
+     real(r8):: temp2
+     real(r8):: temp1
+     real(r8):: nreal
+
 
 #ifdef MODAL_AER
    !mgf++
-   real(r8) :: rds_bcint_lcl(maxsnl+1:0)       ! effective radius of within-ice BC [nm]
-   real(r8) :: rds_bcext_lcl(maxsnl+1:0)       ! effective radius of external BC [nm]
+   real(r8) :: rds_bcint_lcl(maxsnl+1:nlevice)       ! effective radius of within-ice BC [nm]
+   real(r8) :: rds_bcext_lcl(maxsnl+1:nlevice)       ! effective radius of external BC [nm]
    !mgf--
 #endif
 
 
    ! Other local variables
-   integer :: DELTA                               ! flag to USE Delta approximation (Joseph, 1976)
-                                                  ! (1= USE, 0= don't USE)
+   integer :: DELTA                               ! flag to use Delta approximation (Joseph, 1976)
+                                                  ! (1= use, 0= don't use)
    real(r8):: flx_wgt(1:numrad_snw)               ! weights applied to spectral bands,
                                                   ! specific to direct and diffuse cases (bnd) [frc]
    integer :: flg_nosnl                           ! flag: =1 IF there is snow, but zero snow layers,
@@ -1225,28 +1288,31 @@ CONTAINS
 
    real(r8):: albedo                              ! temporary snow albedo [frc]
    real(r8):: flx_sum                             ! temporary summation variable for NIR weighting
+   real(r8):: flx_sum2(maxsnl+1:nlevice+1)     ! temporary summation variable for NIR weighting !CAW
    real(r8):: albout_lcl(numrad_snw)              ! snow albedo by band [frc]
-   real(r8):: flx_abs_lcl(maxsnl+1:1,numrad_snw)  ! absorbed flux per unit incident flux at top of snowpack (lyr,bnd) [frc]
+   real(r8):: flx_abs_lcl(maxsnl+1:nlevice+1,numrad_snw)  ! absorbed flux per unit incident flux at top of snowpack (lyr,bnd) [frc]
 
-   real(r8):: L_snw(maxsnl+1:0)                   ! h2o mass (liquid+solid) in snow layer (lyr) [kg/m2]
-   real(r8):: tau_snw(maxsnl+1:0)                 ! snow optical depth (lyr) [unitless]
-   real(r8):: L_aer(maxsnl+1:0,sno_nbr_aer)       ! aerosol mass in snow layer (lyr,nbr_aer) [kg/m2]
-   real(r8):: tau_aer(maxsnl+1:0,sno_nbr_aer)     ! aerosol optical depth (lyr,nbr_aer) [unitless]
+   real(r8):: L_snw(maxsnl+1:nlevice)                   ! h2o mass (liquid+solid) in snow layer (lyr) [kg/m2]
+   real(r8):: tau_snw(maxsnl+1:nlevice)                 ! snow optical depth (lyr) [unitless]
+   real(r8):: L_aer(maxsnl+1:nlevice,sno_nbr_aer)       ! aerosol mass in snow layer (lyr,nbr_aer) [kg/m2]
+   real(r8):: tau_aer(maxsnl+1:nlevice,sno_nbr_aer)     ! aerosol optical depth (lyr,nbr_aer) [unitless]
    real(r8):: tau_sum                             ! cumulative (snow+aerosol) optical depth [unitless]
-   real(r8):: tau_elm(maxsnl+1:0)                 ! column optical depth from layer bottom to snowpack top (lyr) [unitless]
+   real(r8):: tau_elm(maxsnl+1:nlevice)                 ! column optical depth from layer bottom to snowpack top (lyr) [unitless]
    real(r8):: omega_sum                           ! temporary summation of single-scatter albedo of all aerosols [frc]
    real(r8):: g_sum                               ! temporary summation of asymmetry parameter of all aerosols [frc]
 
-   real(r8):: tau(maxsnl+1:0)                     ! weighted optical depth of snow+aerosol layer (lyr) [unitless]
-   real(r8):: omega(maxsnl+1:0)                   ! weighted single-scatter albedo of snow+aerosol layer (lyr) [frc]
-   real(r8):: g(maxsnl+1:0)                       ! weighted asymmetry parameter of snow+aerosol layer (lyr) [frc]
-   real(r8):: tau_star(maxsnl+1:0)                ! transformed (i.e. Delta-Eddington) optical depth of snow+aerosol layer
-                                                  ! (lyr) [unitless]
-   real(r8):: omega_star(maxsnl+1:0)              ! transformed (i.e. Delta-Eddington) SSA of snow+aerosol layer (lyr) [frc]
-   real(r8):: g_star(maxsnl+1:0)                  ! transformed (i.e. Delta-Eddington) asymmetry paramater of snow+aerosol layer
+   real(r8):: tau(maxsnl+1:nlevice)                     ! weighted optical depth of snow+aerosol layer (lyr) [unitless]
+   real(r8):: omega(maxsnl+1:nlevice)                   ! weighted single-scatter albedo of snow+aerosol layer (lyr) [frc]
+   real(r8):: g(maxsnl+1:nlevice)                       ! weighted asymmetry parameter of snow+aerosol layer (lyr) [frc]
+   real(r8):: tau_star(maxsnl+1:nlevice)                ! transformed (i.e. Delta-Eddington) optical depth of snow+aerosol layer
+                                                   ! (lyr) [unitless]
+   real(r8):: omega_star(maxsnl+1:nlevice)              ! transformed (i.e. Delta-Eddington) SSA of snow+aerosol layer (lyr) [frc]
+   real(r8):: g_star(maxsnl+1:nlevice)                  ! transformed (i.e. Delta-Eddington) asymmetry paramater of snow+aerosol layer
                                                   ! (lyr) [frc]
 
-                                                  ! integer :: c_idx                                                                         ! column indices [idx]
+
+   !integer :: nstep
+   !integer :: g_idx, c_idx, l_idx                ! gridcell, column, and landunit indices [idx]
    integer :: bnd_idx                             ! spectral band index (1 <= bnd_idx <= numrad_snw) [idx]
    integer :: rds_idx                             ! snow effective radius index for retrieving
                                                   ! Mie parameters from lookup table [idx]
@@ -1257,8 +1323,12 @@ CONTAINS
    integer :: j                                   ! aerosol number index [idx]
    integer :: m                                   ! secondary layer index [idx]
    integer :: nint_snw_rds_min                    ! nearest integer value of snw_rds_min
+   integer :: nint_snw_rds_max                   ! nearest integer value of snw_rds_max
+   integer :: kfrsnl                             ! index of the first ice layer
+   integer :: lyr_typ(maxsnl+1:nlevice)        ! 1= snow layer, 2 = ice layer
+   integer :: lnd_ice
 
-   real(r8):: F_abs(maxsnl+1:0)                   ! net absorbed radiative energy (lyr) [W/m^2]
+   real(r8):: F_abs(maxsnl+1:nlevice)                   ! net absorbed radiative energy (lyr) [W/m^2]
    real(r8):: F_abs_sum                           ! total absorbed energy in column [W/m^2]
    real(r8):: F_sfc_pls                           ! upward radiative flux at snowpack top [W/m^2]
    real(r8):: F_btm_net                           ! net flux at bottom of snowpack [W/m^2]
@@ -1271,12 +1341,12 @@ CONTAINS
    integer :: snw_shp_lcl(maxsnl+1:0)             ! Snow grain shape option:
                                                   ! 1=sphere; 2=spheroid; 3=hexagonal plate; 4=koch snowflake
    real(r8):: snw_fs_lcl(maxsnl+1:0)              ! Shape factor: ratio of nonspherical grain effective radii to that of equal-volume sphere
-                                                  ! 0=USE recommended default value
-                                                  ! others(0<fs<1)= USE user-specified value
+                                                  ! 0=use recommended default value
+                                                  ! others(0<fs<1)= use user-specified value
                                                   ! only activated when sno_shp > 1 (i.e. nonspherical)
    real(r8):: snw_ar_lcl(maxsnl+1:0)              ! % Aspect ratio: ratio of grain width to length
-                                                  ! 0=USE recommended default value
-                                                  ! others(0.1<fs<20)= USE user-specified value
+                                                  ! 0=use recommended default value
+                                                  ! others(0.1<fs<20)= use user-specified value
                                                   ! only activated when sno_shp > 1 (i.e. nonspherical)
    real(r8):: &
        diam_ice           , & ! effective snow grain diameter
@@ -1297,26 +1367,40 @@ CONTAINS
    integer :: atm_type_index  ! index for atmospheric type
    integer :: slr_zen         ! integer value of solar zenith angle
 
-   ! SNICAR_AD new variables, follow sea-ice shortwave conventions
+   real(r8):: calday                             ! calendar day for nstep
+   integer :: yr, mon, day, mday, aindex(2), caldaym(13)
+   real(r8):: calday_curr                        ! calendar day for nstep
+   real(r8):: wt1                                ! weighting scheme for ice density
+   real(r8):: wt2                                ! weighting scheme for ice density
+   real(r8):: ice_density_wgted
+   real(r8):: bbl_eff_rad_wgted
+   real(r8):: ice_bc_conc_wgted
+   !integer :: bbl_eff_rad_ind
+   data caldaym / 1, 32, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335, 366 /
+   !integer :: bare_ice_indx_lcl
+   !integer :: bare_ice_indy_lcl
+
+
+    ! SNICAR_AD new variables, follow sea-ice shortwave conventions
    real(r8):: &
-      trndir(maxsnl+1:1)  , & ! solar beam down transmission from top
-      trntdr(maxsnl+1:1)  , & ! total transmission to direct beam for layers above
-      trndif(maxsnl+1:1)  , & ! diffuse transmission to diffuse beam for layers above
-      rupdir(maxsnl+1:1)  , & ! reflectivity to direct radiation for layers below
-      rupdif(maxsnl+1:1)  , & ! reflectivity to diffuse radiation for layers below
-      rdndif(maxsnl+1:1)  , & ! reflectivity to diffuse radiation for layers above
-      dfdir(maxsnl+1:1)   , & ! down-up flux at interface due to direct beam at top surface
-      dfdif(maxsnl+1:1)   , & ! down-up flux at interface due to diffuse beam at top surface
-      dftmp(maxsnl+1:1)       ! temporary variable for down-up flux at interface
+      trndir(maxsnl+1:nlevice+1)  , & ! solar beam down transmission from top
+      trntdr(maxsnl+1:nlevice+1)  , & ! total transmission to direct beam for layers above
+      trndif(maxsnl+1:nlevice+1)  , & ! diffuse transmission to diffuse beam for layers above
+      rupdir(maxsnl+1:nlevice+1)  , & ! reflectivity to direct radiation for layers below
+      rupdif(maxsnl+1:nlevice+1)  , & ! reflectivity to diffuse radiation for layers below
+      rdndif(maxsnl+1:nlevice+1)  , & ! reflectivity to diffuse radiation for layers above
+      dfdir(maxsnl+1:nlevice+1)   , & ! down-up flux at interface due to direct beam at top surface
+      dfdif(maxsnl+1:nlevice+1)   , & ! down-up flux at interface due to diffuse beam at top surface
+      dftmp(maxsnl+1:nlevice+1)       ! temporary variable for down-up flux at interface
 
    real(r8):: &
-      rdir(maxsnl+1:0)    , & ! layer reflectivity to direct radiation
-      rdif_a(maxsnl+1:0)  , & ! layer reflectivity to diffuse radiation from above
-      rdif_b(maxsnl+1:0)  , & ! layer reflectivity to diffuse radiation from below
-      tdir(maxsnl+1:0)    , & ! layer transmission to direct radiation (solar beam + diffuse)
-      tdif_a(maxsnl+1:0)  , & ! layer transmission to diffuse radiation from above
-      tdif_b(maxsnl+1:0)  , & ! layer transmission to diffuse radiation from below
-      trnlay(maxsnl+1:0)      ! solar beam transm for layer (direct beam only)
+      rdir(maxsnl+1:nlevice)    , & ! layer reflectivity to direct radiation
+      rdif_a(maxsnl+1:nlevice)  , & ! layer reflectivity to diffuse radiation from above
+      rdif_b(maxsnl+1:nlevice)  , & ! layer reflectivity to diffuse radiation from below
+      tdir(maxsnl+1:nlevice)    , & ! layer transmission to direct radiation (solar beam + diffuse)
+      tdif_a(maxsnl+1:nlevice)  , & ! layer transmission to diffuse radiation from above
+      tdif_b(maxsnl+1:nlevice)  , & ! layer transmission to diffuse radiation from below
+      trnlay(maxsnl+1:nlevice)      ! solar beam transm for layer (direct beam only)
 
    real(r8):: &
        ts       , & ! layer delta-scaled extinction optical depth
@@ -1332,7 +1416,8 @@ CONTAINS
        refkp1   , & ! interface multiple scattering for k+1
        refkm1   , & ! interface multiple scattering for k-1
        tdrrdir  , & ! direct tran times layer direct ref
-       tdndif       ! total down diffuse = tot tran - direct tran
+       tdndif   , & ! total down diffuse = tot tran - direct tran
+       rintfc       ! reflection (multiple) at an interface
 
    real(r8) :: &
        alpha    , & ! term in direct reflectivity and transmissivity
@@ -1345,7 +1430,8 @@ CONTAINS
        n        , & ! term in diffuse reflectivity and transmissivity
        lm       , & ! temporary for el
        mu       , & ! cosine solar zenith for either snow or water
-       ne           ! temporary for n
+       ne       , & ! temporary for n
+       mu0n         ! cosine solar zenith angle in ice medium in FL
 
    ! perpendicular and parallel relative to plane of incidence and scattering
    real(r8) :: &
@@ -1375,6 +1461,13 @@ CONTAINS
        snl_btm_itf    , & ! index of bottom snow layer interfaces (1) [idx]
        ngmax = 8          ! gaussian integration index
 
+   ! parameters for FL - start
+       real(r8), parameter :: &
+       refindx = 1.310_r8 , & ! refractive index of sea ice (water also)
+       cp063   = 0.063_r8 , & ! diffuse fresnel reflectivity from above
+       cp455   = 0.455_r8      ! diffuse fresnel reflectivity from belowmu0n
+   ! parameters for FL - END
+
    ! Gaussian integration angle and coefficients
    real(r8) :: difgauspt(1:8) , difgauswt(1:8)
 
@@ -1382,6 +1475,7 @@ CONTAINS
    real(r8) :: &
        c0      = 0.0_r8     , &
        c1      = 1.0_r8     , &
+       c2      = 2.0_r8     , &
        c3      = 3.0_r8     , &
        c4      = 4.0_r8     , &
        c6      = 6.0_r8     , &
@@ -1390,7 +1484,9 @@ CONTAINS
        cp75    = 0.75_r8    , &
        c1p5    = 1.5_r8     , &
        trmin   = 0.001_r8   , &
-       argmax  = 10.0_r8       ! maximum argument of exponential
+       argmax  = 10.0_r8    , & ! maximum argument of exponential
+       rho_ice = 917.0_r8   , & ! density of pure ice
+       c900    = 900.0_r8       ! temp density for ice layer
 
    ! cconstant coefficients used for SZA parameterization
    real(r8) :: &
@@ -1422,7 +1518,7 @@ CONTAINS
    !mgf--
 #endif
 
-   ! Constants for non-spherical ice particles and dust-snow internal mixing
+   ! Constants for non-spherical ice particles
    real(r8) :: g_b2(7)
    real(r8) :: g_b1(7)
    real(r8) :: g_b0(7)
@@ -1432,44 +1528,160 @@ CONTAINS
    real(r8) :: g_F07_p2(7)
    real(r8) :: g_F07_p1(7)
    real(r8) :: g_F07_p0(7)
-   real(r8) :: dust_clear_d0(3)
-   real(r8) :: dust_clear_d1(3)
-   real(r8) :: dust_clear_d2(3)
-   real(r8) :: dust_cloudy_d0(3)
-   real(r8) :: dust_cloudy_d1(3)
-   real(r8) :: dust_cloudy_d2(3)
 
-   !!! factors for considering snow grain shape
-   data g_b0(:) / 9.76029E-01_r8, 9.67798E-01_r8, 1.00111E+00_r8, 1.00224E+00_r8,&
-                  9.64295E-01_r8, 9.97475E-01_r8, 9.97475E-01_r8/
-   data g_b1(:) / 5.21042E-01_r8, 4.96181E-01_r8, 1.83711E-01_r8, 1.37082E-01_r8,&
-                  5.50598E-02_r8, 8.48743E-02_r8, 8.48743E-02_r8/
-   data g_b2(:) /-2.66792E-04_r8, 1.14088E-03_r8, 2.37011E-04_r8,-2.35905E-04_r8,&
-                  8.40449E-04_r8,-4.71484E-04_r8,-4.71484E-04_r8/
 
-   data g_F07_c2(:) / 1.349959E-1_r8, 1.115697E-1_r8, 9.853958E-2_r8, 5.557793E-2_r8,&
-                     -1.233493E-1_r8, 0.0_r8, 0.0_r8/
-   data g_F07_c1(:) /-3.987320E-1_r8,-3.723287E-1_r8,-3.924784E-1_r8,-3.259404E-1_r8,&
-                      4.429054E-2_r8,-1.726586E-1_r8,-1.726586E-1_r8/
-   data g_F07_c0(:) / 7.938904E-1_r8, 8.030084E-1_r8, 8.513932E-1_r8, 8.692241E-1_r8,&
-                      7.085850E-1_r8, 6.412701E-1_r8, 6.412701E-1_r8/
-   data g_F07_p2(:) / 3.165543E-3_r8, 2.014810E-3_r8, 1.780838E-3_r8, 6.987734E-4_r8,&
-                     -1.882932E-2_r8,-2.277872E-2_r8,-2.277872E-2_r8/
-   data g_F07_p1(:) / 1.140557E-1_r8, 1.143152E-1_r8, 1.143814E-1_r8, 1.071238E-1_r8,&
-                      1.353873E-1_r8, 1.914431E-1_r8, 1.914431E-1_r8/
-   data g_F07_p0(:) / 5.292852E-1_r8, 5.425909E-1_r8, 5.601598E-1_r8, 6.023407E-1_r8,&
-                      6.473899E-1_r8, 4.634944E-1_r8, 4.634944E-1_r8/
+      !!! factors for considering snow grain shape
+      data g_b0(:) / 9.76029E-01_r8, 9.67798E-01_r8, 1.00111E+00_r8, 1.00224E+00_r8,&
+                     9.64295E-01_r8, 9.97475E-01_r8, 9.97475E-01_r8/
+      data g_b1(:) / 5.21042E-01_r8, 4.96181E-01_r8, 1.83711E-01_r8, 1.37082E-01_r8,&
+                     5.50598E-02_r8, 8.48743E-02_r8, 8.48743E-02_r8/
+      data g_b2(:) /-2.66792E-04_r8, 1.14088E-03_r8, 2.37011E-04_r8,-2.35905E-04_r8,&
+                     8.40449E-04_r8,-4.71484E-04_r8,-4.71484E-04_r8/
 
-   !!! factors for considring dust-snow internal mixing
-   data dust_clear_d0(:) /1.0413E+00_r8,1.0168E+00_r8,1.0189E+00_r8/
-   data dust_clear_d1(:) /1.0016E+00_r8,1.0070E+00_r8,1.0840E+00_r8/
-   data dust_clear_d2(:) /2.4208E-01_r8,1.5300E-03_r8,1.1230E-04_r8/
+      data g_F07_c2(:) / 1.349959E-1_r8, 1.115697E-1_r8, 9.853958E-2_r8, 5.557793E-2_r8,&
+                        -1.233493E-1_r8, 0.0_r8, 0.0_r8/
+      data g_F07_c1(:) /-3.987320E-1_r8,-3.723287E-1_r8,-3.924784E-1_r8,-3.259404E-1_r8,&
+                         4.429054E-2_r8,-1.726586E-1_r8,-1.726586E-1_r8/
+      data g_F07_c0(:) / 7.938904E-1_r8, 8.030084E-1_r8, 8.513932E-1_r8, 8.692241E-1_r8,&
+                         7.085850E-1_r8, 6.412701E-1_r8, 6.412701E-1_r8/
+      data g_F07_p2(:) / 3.165543E-3_r8, 2.014810E-3_r8, 1.780838E-3_r8, 6.987734E-4_r8,&
+                        -1.882932E-2_r8,-2.277872E-2_r8,-2.277872E-2_r8/
+      data g_F07_p1(:) / 1.140557E-1_r8, 1.143152E-1_r8, 1.143814E-1_r8, 1.071238E-1_r8,&
+                         1.353873E-1_r8, 1.914431E-1_r8, 1.914431E-1_r8/
+      data g_F07_p0(:) / 5.292852E-1_r8, 5.425909E-1_r8, 5.601598E-1_r8, 6.023407E-1_r8,&
+                         6.473899E-1_r8, 4.634944E-1_r8, 4.634944E-1_r8/
 
-   data dust_cloudy_d0(:) /1.0388E+00_r8,1.0167E+00_r8,1.0189E+00_r8/
-   data dust_cloudy_d1(:) /1.0015E+00_r8,1.0061E+00_r8,1.0823E+00_r8/
-   data dust_cloudy_d2(:) /2.5973E-01_r8,1.6200E-03_r8,1.1721E-04_r8/
+      !-----------------------------------------------------------------------
+      ! variables used for BC-snow internal mixing (He et al. 2017 J of Climate):
+      integer, parameter :: num_wvl_ct = 5
+      real(r8), parameter :: wvl_ct(num_wvl_ct)  = (/ 0.5_r8, 0.85_r8, 1.1_r8, 1.35_r8, 3.25_r8 /)  ! band center wavelength (um) for 5-band case
+      real(r8) :: enh_omg_bcint                     ! BC-induced enhancement in snow single-scattering co-albedo (1-omega)
+      integer, parameter :: sixteen_bands = 16
+      real(r8) :: enh_omg_bcint_tmp(1:sixteen_bands)  ! temporary BC-induced enhancement in snow 1-omega
+      real(r8) :: enh_omg_bcint_tmp2(1:sixteen_bands)  ! temporary BC-induced enhancement in snow 1-omega
+      real(r8) :: bcint_wvl_ct(1:sixteen_bands)  ! Parameterization band center wavelength (um)
+      ! initialize for BC-snow internal mixing
+      ! Eq. 8b & Table 4 in He et al., 2017 J. Climate (wavelength>1.2um, no BC-snow int mixing effect)
+      real(r8), parameter :: bcint_wvl(sixteen_bands+1) =  &  ! Parameterization band (0.2-1.2um) for BC-induced enhancement in snow 1-omega
+          (/ 0.20_r8, 0.25_r8, 0.30_r8, 0.33_r8, 0.36_r8, 0.40_r8, 0.44_r8, 0.48_r8, &
+             0.52_r8, 0.57_r8, 0.64_r8, 0.69_r8, 0.75_r8, 0.78_r8, 0.87_r8, 1._r8, 1.2_r8 /)
+      real(r8), parameter :: bcint_d0(sixteen_bands) =  &  ! Parameterization coefficients at each band center wavelength
+          (/ 2.48045_r8   , 4.70305_r8   , 4.68619_r8   , 4.67369_r8   , 4.65040_r8   , &
+             2.40364_r8   , 7.95408E-1_r8, 2.92745E-1_r8, 8.63396E-2_r8, 2.76299E-2_r8, &
+             1.40864E-2_r8, 8.65705E-3_r8, 6.12971E-3_r8, 4.45697E-3_r8, 3.06648E-2_r8, &
+             7.96544E-1_r8 /)
+      real(r8), parameter :: bcint_d1(sixteen_bands) =  &  ! Parameterization coefficients at each band center wavelength
+          (/ 9.77209E-1_r8, 9.73317E-1_r8, 9.79650E-1_r8, 9.84579E-1_r8, 9.93537E-1_r8, &
+             9.95955E-1_r8, 9.95218E-1_r8, 9.74284E-1_r8, 9.81193E-1_r8, 9.81239E-1_r8, &
+             9.55515E-1_r8, 9.10491E-1_r8, 8.74196E-1_r8, 8.27238E-1_r8, 4.82870E-1_r8, &
+             4.36649E-2_r8 /)
+      real(r8), parameter :: bcint_d2(sixteen_bands) =  &  ! Parameterization coefficients at each band center wavelength
+          (/ 3.95960E-1_r8, 2.04820E-1_r8, 2.07410E-1_r8, 2.09390E-1_r8, 2.13030E-1_r8, &
+             4.18570E-1_r8, 1.29682_r8   , 3.75514_r8   , 1.27372E+1_r8, 3.93293E+1_r8, &
+             8.78918E+1_r8, 1.86969E+2_r8, 3.45600E+2_r8, 7.08637E+2_r8, 1.41067E+3_r8, &
+             2.57288E+2_r8 /)
+      real(r8), parameter :: den_bc = 1.7_r8  ! BC particle density (g/cm3)
+      real(r8), parameter :: den_bc_target = 1.49_r8  ! target BC particle density (g/cm3) used in BC MAC adjustment
+      real(r8), parameter :: Re_bc = 0.045_r8  ! target BC effective radius (um) used in BC MAC adjustment
+      real(r8), parameter :: radius_1 = 0.1_r8  ! used with Re_bc (um)
+      real(r8), parameter :: radius_2 = 0.05_r8  ! used with Re_bc (um)
+      ! Eq. 1a,1b and Table S1 in He et al. 2018 GRL
+      ! Parameterization coefficients for BC size adjustment in BC-snow int mix
+      integer, parameter :: three_bands = 3
+      real(r8), parameter :: bcint_m(three_bands) = (/ -0.8724_r8, -0.1866_r8, -0.0046_r8 /)
+      real(r8), parameter :: bcint_n(three_bands) = (/ -0.0072_r8, -0.1918_r8, -0.5177_r8 /)
 
-   ! Enforce expected array sizes
+      real(r8) :: bcint_m_tmp                       ! temporary of bcint_m
+      real(r8) :: bcint_n_tmp                       ! temporary of bcint_n
+      real(r8) :: bcint_dd                          ! intermediate parameter
+      real(r8) :: bcint_dd2                         ! intermediate parameter
+      real(r8) :: bcint_f                           ! intermediate parameter
+      real(r8) :: enh_omg_bcint_intp                ! BC-induced enhancement in snow 1-omega (logscale) interpolated to CLM wavelength
+      real(r8) :: enh_omg_bcint_intp2               ! BC-induced enhancement in snow 1-omega interpolated to CLM wavelength
+      real(r8) :: wvl_doint                         ! wavelength doing BC-snow int mixing (<=1.2um)
+      integer  :: ibb                               ! loop index
+      !-----------------------------------------------------------------------
+      ! variables used for dust-snow internal mixing (He et al. 2019 JAMES):
+      real(r8) :: enh_omg_dstint                    ! dust-induced enhancement in snow single-scattering co-albedo (1-omega)
+      integer, parameter :: size_bins = 6
+      real(r8) :: enh_omg_dstint_tmp(size_bins)  ! temporary dust-induced enhancement in snow 1-omega
+      real(r8) :: enh_omg_dstint_tmp2(size_bins)  ! temporary dust-induced enhancement in snow 1-omega
+      real(r8) :: dstint_wvl_ct(size_bins)  ! Parameterization band center wavelength (um)
+      ! initialize for dust-snow internal mixing
+      ! Eq. 1 and Table 1 in He et al. 2019 JAMES (wavelength>1.2um, no dust-snow int mixing effect)
+      real(r8), parameter :: dstint_wvl(size_bins+1) =  &  ! Parameterization band (0.2-1.2um) for dust-induced enhancement in snow 1-omega
+          (/ 0.2_r8, 0.2632_r8, 0.3448_r8, 0.4415_r8, 0.625_r8, 0.7782_r8, 1.2422_r8/)
+      real(r8), parameter :: dstint_a1(size_bins) =  &  ! Parameterization coefficients at each band center wavelength
+          (/ -2.1307E+1_r8, -1.5815E+1_r8, -9.2880_r8   , 1.1115_r8   , 1.0307_r8   , 1.0185_r8    /)
+      real(r8), parameter :: dstint_a2(size_bins) =  &  ! Parameterization coefficients at each band center wavelength
+          (/  1.1746E+2_r8,  9.3241E+1_r8,  4.0605E+1_r8, 3.7389E-1_r8, 1.4800E-2_r8, 2.8921E-4_r8 /)
+      real(r8), parameter :: dstint_a3(size_bins) =  &  ! Parameterization coefficients at each band center wavelength
+          (/  9.9701E-1_r8,  9.9781E-1_r8,  9.9848E-1_r8, 1.0035_r8   , 1.0024_r8   , 1.0356_r8    /)
+
+      real(r8) :: enh_omg_dstint_intp               ! dust-induced enhancement in snow 1-omega (logscale) interpolated to CLM wavelength
+      real(r8) :: enh_omg_dstint_intp2              ! dust-induced enhancement in snow 1-omega interpolated to CLM wavelength
+      real(r8) :: tot_dst_snw_conc                  ! total dust content in snow across all size bins (ppm=ug/g)
+      integer  :: idb                               ! loop index
+
+      real(r8), parameter :: enh_omg_max = 1.e5_r8  ! reasonable maximum value for enh_omg_[bc,dst]int_intp2
+
+      ! unit conversions
+      real(r8), parameter :: kg_kg_to_ppm = 1.e6_r8  ! kg/kg to ppm
+      real(r8), parameter :: kg_to_ug = 1.e9_r8  ! kg to micrograms
+
+
+      ! ----------------------------------------------------------------------------------
+      ! ----------------Snow and ice algae------------------------------------------------
+      real(r8):: cell_nbr_conc   ! snow algae concentration [cells/mL]
+
+      ! Snow and glacier algae optical properties (5 bands)
+      ! Source: Chevrollier et al. (2023) Journal of Glaciology 69(274), 333-341
+      ! https://doi.org/10.1017/jog.2022.64
+
+      real(r8):: ss_alb_snwalg(1:numrad_snw)         ! single-scatter albedo of snow algae
+      real(r8):: ext_xsc_snwalg(1:numrad_snw)        ! extinction cross-section of snow algae
+      real(r8):: asm_prm_snwalg(1:numrad_snw)        ! asymmetry parameter of snow algae
+
+      real(r8):: ss_alb_snwalg_lcl       ! single-scatter albedo of snow algae
+      real(r8):: ext_xsc_snwalg_lcl      ! extinction cross-section of snow algae
+      real(r8):: asm_prm_snwalg_lcl      ! asymmetry parameter of snow algae
+
+      real(r8) :: mss_cnc_snwalg(maxsnl+1:nlevice) ! mass concentration of snow algae by layer  [cell kg⁻¹]
+      real(r8) :: L_snwalg(maxsnl+1:nlevice)       ! Areal cell number concentration of snow algae [cells m⁻²]
+      real(r8) :: tau_snwalg(maxsnl+1:nlevice)     ! snow algal optical depth (per layer) [unitless]
+
+      data ss_alb_snwalg(1:5)       / 0.70488030528_r8, 0.99971332254_r8, &
+              0.99980000199_r8, 0.99980000199_r8, 0.99980000199_r8/
+      data ext_xsc_snwalg(1:5)  / 4.5679430502e-10_r8, 4.3377064908e-10_r8, &
+              4.3349780254e-10_r8, 4.3349780254e-10_r8, 4.3349780254e-10_r8/
+      data asm_prm_snwalg(1:5)      / 0.96000000000_r8, 0.96000000000_r8, 0.96000000000_r8, &
+                              0.96000000000_r8, 0.96000000000_r8 /
+
+      real(r8):: ss_alb_glcalg(1:numrad_snw)         ! single-scatter albedo of glacier algae
+      real(r8):: ext_xsc_glcalg(1:numrad_snw)        ! extinction cross-section of glacier algae
+      real(r8):: asm_prm_glcalg(1:numrad_snw)        ! asymmetry parameter of glacier algae
+
+      real(r8):: ss_alb_glcalg_lcl       ! single-scatter albedo of glacier algae
+      real(r8):: ext_xsc_glcalg_lcl      ! extinction cross-section of glacier algae
+      real(r8):: asm_prm_glcalg_lcl      ! asymmetry parameter of glacier algae
+
+      real(r8) :: mss_cnc_glcalg(maxsnl+1:nlevice) ! mass concentration of glacier algae by layer  [cell kg⁻¹]
+      real(r8) :: L_glcalg(maxsnl+1:nlevice)       ! Areal cell number concentration of glacier algae [cells m⁻²]
+      real(r8) :: tau_glcalg(maxsnl+1:nlevice)     ! glacier algal optical depth (per layer) [unitless]
+
+      data ss_alb_glcalg(1:5)   / 0.67708719378_r8, 0.97965988447_r8, 1.0000000000_r8, &
+                             1.0000000000_r8, 1.0000000000_r8 /
+      data ext_xsc_glcalg(1:5)  / 6.6972967123e-10_r8, 7.0352603919e-10_r8, 7.0852483962e-10_r8, &
+                             7.0852483962e-10_r8, 7.0852483962e-10_r8 /
+      data asm_prm_glcalg(1:5)  / 0.96000000000_r8, 0.96000000000_r8, 0.96000000000_r8, &
+                             0.96000000000_r8, 0.96000000000_r8 /
+
+
+
+      !-----------------------------------------------------------------------
+      dstint_wvl_ct(1:size_bins) = dstint_wvl(2:size_bins+1) * 0.5_r8 + dstint_wvl(1:size_bins) * 0.5_r8
+      bcint_wvl_ct(1:sixteen_bands) = bcint_wvl(2:sixteen_bands+1) * 0.5_r8 + bcint_wvl(1:sixteen_bands) * 0.5_r8
+      !-----------------------------------------------------------------------
 
   !  associate(&
   !       snl      => col_pp%snl           , & ! Input:  [integer (:)]  negative number of snow layers (col) [nbr]
@@ -1481,7 +1693,7 @@ CONTAINS
       pi = SHR_CONST_PI
       nint_snw_rds_min = nint(snw_rds_min)
 
-      ! always USE Delta approximation for snow
+      ! always use Delta approximation for snow
       DELTA = 1
 
       !Gaussian integration angle and coefficients for diffuse radiation
@@ -1539,13 +1751,58 @@ CONTAINS
          ENDIF
       ENDIF
 
-      ! (when called from CSIM, there is only one column)
+      ! Spectral mass absorption coefficients of ice
+      !abs_cff_mss_ice(1:5)     & ! gaussian angles (radians)
+      !  = (/ 0.0001_r8,  0.0046_r8, &
+      !       0.0292_r8,  0.7214_r8, &
+      !       234.9374_r8/)
+      abs_cff_mss_ice(1:5)     &
+        = (/ 0.000099869643372_r8,  0.003524745414315_r8, &
+             0.028568409563062_r8,  0.324498658024029_r8, &
+             32.963007797599360_r8/)
 
-      ! Zero absorbed radiative fluxes:
-      DO i=maxsnl+1,1,1
-         flx_abs_lcl(:,:)   = 0._r8
-         flx_abs(i,:) = 0._r8
-      ENDDO
+      refindx_re(1:5)     &
+         = (/ 1.313741604238609_r8, 1.304720478154840_r8, &
+              1.300364073362140_r8, 1.296615676104419_r8, &
+              1.291718353438733_r8/)
+
+      refindx_im(1:5)     &
+         = (/ 0.000000004418686_r8,  0.000000229029691_r8, &
+              0.000002249348169_r8,  0.000033031102088_r8, &
+              0.007445625180286_r8/)
+
+      dif_a(1:5)     &
+         = (/ 0.0633402270380342_r8,  0.06189314981880321_r8, &
+              0.0611905910736522_r8,  0.0605842642044964_r8, &
+              0.0617648953124473_r8/)
+
+      dif_b(1:5)     &
+         = (/  0.432870505704913_r8,  0.424519192762872_r8, &
+               0.420382469844439_r8,  0.416853617451133_r8, &
+               0.411700917011931_r8/)
+
+
+      yr=idate(1)
+      day=idate(2)
+      IF (use_snicar_lndice) THEN
+         !get weights for interpolation
+         CALL julian2monthday(yr, day, mon, mday)
+         calday_curr = idate(2)
+         aindex(1) = 2
+
+         IF (calday_curr .le. (caldaym(mon+1)+caldaym(mon))/2._r8) THEN
+            wt1 = 0.5_r8 + (calday_curr-caldaym(mon))/(caldaym(mon+1)-caldaym(mon))
+            aindex(2) = 1
+         ELSE
+            wt1 = 1.0_r8 - (calday_curr-(caldaym(mon+1)+caldaym(mon))/2._r8)/   &
+               (caldaym(mon+1)-caldaym(mon))
+            aindex(2) = 3
+         ENDIF
+         wt2 = 1._r8 - wt1
+
+      ENDIF
+
+      ! (when called from CSIM, there is only one column)
 
       ! set snow/ice mass to be used for RT:
       IF (flg_snw_ice == 1) THEN
@@ -1554,43 +1811,81 @@ CONTAINS
          h2osno_lcl = h2osno_ice(0)
       ENDIF
 
-      ! Qualifier for computing snow RT:
-      !  1) sunlight from atmosphere model
-      !  2) minimum amount of snow on ground.
-      !     Otherwise, set snow albedo to zero
-      IF ((coszen > 0._r8) .and. (h2osno_lcl > min_snw) ) THEN
+      !  - start
+      IF ( (patchtype == 3)  .and. (use_snicar_lndice) .and. (mon==6 .or. mon==7 .or. mon==8) &
+         .and. (bbl_eff_rad(2) .gt. 0) .and. (ice_density(2) .gt. 0 ) .and. (lnd_ice_bc(2) .gt. 0) ) THEN  ! land ice
 
-         ! Set variables specific to ELM
-         IF (flg_snw_ice == 1) THEN
-            ! If there is snow, but zero snow layers, we must create a layer locally.
-            ! This layer is presumed to have the fresh snow effective radius.
-            IF (snl > -1) THEN
-               flg_nosnl         =  1
-               snl_lcl           =  -1
-               h2osno_ice_lcl(0) =  h2osno_lcl
-               h2osno_liq_lcl(0) =  0._r8
-               snw_rds_lcl(0)    =  nint_snw_rds_min
-            ELSE
-               flg_nosnl         =  0
-               snl_lcl           =  snl
-               h2osno_liq_lcl(:) =  h2osno_liq(:)
-               h2osno_ice_lcl(:) =  h2osno_ice(:)
-               snw_rds_lcl(:)    =  snw_rds(:)
-            ENDIF
+         IF (bbl_eff_rad(1) .lt. 0) bbl_eff_rad(1) = bbl_eff_rad(2)
+         IF (bbl_eff_rad(3) .lt. 0) bbl_eff_rad(3) = bbl_eff_rad(2)
+         IF (ice_density(1) .lt. 0) ice_density(1) = ice_density(2)
+         IF (ice_density(3) .lt. 0) ice_density(3) = ice_density(2)
+         IF (lnd_ice_bc(1)  .lt. 0) lnd_ice_bc(1)  = lnd_ice_bc(2)
+         IF (lnd_ice_bc(3)  .lt. 0) lnd_ice_bc(3)  = lnd_ice_bc(2)
 
-            snl_btm   = 0
-            snl_top   = snl_lcl+1
+         snl_btm   = nlevice  ! 15 ice layers
+         kfrsnl    = 1        ! layer 1 is always going to be the first ice layer
+         lnd_ice   = 1        ! TRUE
 
-            ! Set variables specific to CSIM
-         ELSE
-            flg_nosnl         = 0
-            snl_lcl           = -1
-            h2osno_liq_lcl(:) = h2osno_liq(:)
-            h2osno_ice_lcl(:) = h2osno_ice(:)
-            snw_rds_lcl(:)    = snw_rds(:)
-            snl_btm           = 0
-            snl_top           = 0
-         ENDIF ! END IF flg_snw_ice == 1
+         ice_bc_conc_wgted = lnd_ice_bc(aindex(1))*wt1 + lnd_ice_bc(aindex(2))*wt2
+         ice_bc_conc_wgted=ice_bc_conc_wgted*1.e-09_r8 ! convert from ng/g -> kg/kg
+
+         ice_density_wgted = ice_density(aindex(1))*wt1 + ice_density(aindex(2))*wt2
+         bbl_eff_rad_wgted = bbl_eff_rad(aindex(1))*wt1 + bbl_eff_rad(aindex(2))*wt2
+
+      ELSE
+         snl_btm = 0
+         kfrsnl  = 10
+         lnd_ice = 0
+         mu0n    = 0._r8
+         bare_ice_albout(:) = 0._r8
+      ENDIF
+
+      !  - END
+
+      ! -- initializing variables --
+      ! Zero absorbed radiative fluxes:
+      DO i=maxsnl+1,snl_btm+1,1 ! - extend total # of layers
+         flx_abs_lcl(i,:)   = 0._r8
+         flx_sum2(i)        = 0._r8
+      ENDDO
+
+      ! CAW - zero mass aerosol concentration over snow & ice layers
+      DO i=maxsnl+1,snl_btm,1
+         mss_cnc_aer_lcl(i,:) = 0._r8
+      ENDDO
+
+      ! - seperate out the flx variable that is used elsewhere in the model
+      DO i=maxsnl+1,1,1
+         flx_abs(i,:) = 0._r8
+      ENDDO
+
+      ! FIRST DETERMINE ALBEDO OF BARE ICE
+
+      !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+      IF ( (coszen > 0._r8) .and. (lnd_ice ==1) ) THEN
+         snl_lcl           =  0
+         !h2osno_liq_lcl(:) =  h2osno_liq(c_idx,:)
+         !h2osno_ice_lcl(:) =  h2osno_ice(c_idx,:)
+         snw_rds_lcl(1:snl_btm)    = nint(bbl_eff_rad_wgted)
+
+         !write(iulog,*) "CAW c",c_idx,"bare ice calculations START"
+         !write(iulog,*) "CAW c",c_idx,"lnd_ice",lnd_ice
+         !write(iulog,*) "CAW c",c_idx,"snl(c_idx)",snl(c_idx)
+
+         h2osoi_liq_lcl(:) = h2osno_liq(:)
+         h2osoi_ice_lcl(:) = h2osno_ice(:)
+
+         h2osno_liq_lcl(1:snl_btm) = h2osno_liq(1:snl_btm)
+         h2osno_ice_lcl(1:snl_btm) = h2osno_ice(1:snl_btm)
+
+         snl_top   = snl_lcl+1
+
+         ! for debugging only
+         !l_idx     = col_pp%landunit(c_idx)
+         !g_idx     = col_pp%gridcell(c_idx)
+         !sfctype   = lun_pp%itype(l_idx)
+         !lat_coord = grc_pp%latdeg(g_idx)
+         !lon_coord = grc_pp%londeg(g_idx)
 
 #ifdef MODAL_AER
          !mgf++
@@ -1606,15 +1901,16 @@ CONTAINS
 #endif
 
          ! Set local aerosol array
-         DO j=1,sno_nbr_aer
-            mss_cnc_aer_lcl(:,j) = mss_cnc_aer_in(:,j)
-         ENDDO
+         !DO j=1,sno_nbr_aer
+         !   mss_cnc_aer_lcl(:,j) = 0._r8!mss_cnc_aer_in(c_idx,:,j)
+         !ENDDO
+
 
          ! Set spectral underlying surface albedos to their corresponding VIS or NIR albedos
          albsfc_lcl(1)                       = albsfc(1)
          albsfc_lcl(nir_bnd_bgn:nir_bnd_end) = albsfc(2)
 
-         ! Error check for snow grain size:
+
          IF (p_is_master) THEN
             DO i=snl_top,snl_btm,1
                IF ((snw_rds_lcl(i) < snw_rds_min_tbl) .or. (snw_rds_lcl(i) > snw_rds_max_tbl)) THEN
@@ -1631,7 +1927,7 @@ CONTAINS
          !  - sum of all VIS bands must equal 1
          !  - sum of all NIR bands must equal 1
          !
-         ! Spectral bands (5-band CASE)
+         ! Spectral bands (5-band case)
          !  Band 1: 0.3-0.7um (VIS)
          !  Band 2: 0.7-1.0um (NIR)
          !  Band 3: 1.0-1.2um (NIR)
@@ -1658,54 +1954,887 @@ CONTAINS
          ELSEIF(numrad_snw==5) THEN
             ! Direct:
             IF (flg_slr_in == 1) THEN
-              IF (atm_type_index == atm_type_default) THEN
-                 flx_wgt(1) = 1._r8
-                 flx_wgt(2) = 0.49352158521175_r8
-                 flx_wgt(3) = 0.18099494230665_r8
-                 flx_wgt(4) = 0.12094898498813_r8
-                 flx_wgt(5) = 0.20453448749347_r8
-              ELSE
-                 slr_zen = nint(acos(coszen) * 180._r8 / pi)
-                 IF (slr_zen>89) THEN
-                    slr_zen = 89
-                 ENDIF
-                 flx_wgt(1) = 1._r8
-                 flx_wgt(2) = flx_wgt_dir(atm_type_index, slr_zen+1, 2)
-                 flx_wgt(3) = flx_wgt_dir(atm_type_index, slr_zen+1, 3)
-                 flx_wgt(4) = flx_wgt_dir(atm_type_index, slr_zen+1, 4)
-                 flx_wgt(5) = flx_wgt_dir(atm_type_index, slr_zen+1, 5)
-              ENDIF
+               flx_wgt(1) = 1._r8
+               flx_wgt(2)  = 0.502936511226529_r8 + 0.065_r8
+               flx_wgt(3)  = 0.180787216133052_r8 + 0.065_r8
+               flx_wgt(4)  = 0.116700734417544_r8 - 0.065_r8
+               flx_wgt(5)  = 0.199547150388836_r8 - 0.065_r8
+               ! Diffuse:
+            ELSEIF (flg_slr_in == 2) THEN
+               flx_wgt(1) = 1._r8
+               flx_wgt(2)  = 0.633177019092330_r8 + 0.065_r8
+               flx_wgt(3)  = 0.186664819863994_r8 + 0.065_r8
+               flx_wgt(4)  = 0.093952188565569_r8 - 0.065_r8
+               flx_wgt(5)  = 0.086205637586152_r8 - 0.065_r8
+            ENDIF
+         ENDIF ! ENDIF numrad_snw
+
+
+         ! Loop over snow spectral bands
+         exp_min = exp(-argmax)
+         DO bnd_idx = 1,numrad_snw
+
+            mss_cnc_aer_lcl(:,:) = 0._r8
+            IF ( (lnd_ice == 1) ) THEN
+               mss_cnc_aer_lcl(1:10,1) = ice_bc_conc_wgted
+               IF (bnd_idx > 1) THEN
+                  mss_cnc_aer_lcl(1:10,1) = 0._r8
+               ENDIF
+            ENDIF
+
+            ! note that we can remove flg_dover since this algorithm is
+            ! stable for mu_not > 0.01
+
+            ! mu_not is cosine solar zenith angle above the fresnel level; make
+            ! sure mu_not is large enough for stable and meaningful radiation
+            ! solution: .01 is like sun just touching horizon with its lower edge
+            ! equivalent to mu0 in sea-ice shortwave model ice_shortwave.F90
+            mu_not = max(coszen, cp01)
+
+            ! Set direct or diffuse incident irradiance to 1
+            ! (This has to be within the bnd loop because mu_not is adjusted in rare cases)
+            IF (flg_slr_in == 1) THEN
+               flx_slrd_lcl(bnd_idx) = 1._r8/(mu_not*pi) ! this corresponds to incident irradiance of 1.0
+               flx_slri_lcl(bnd_idx) = 0._r8
+            ELSE
+               flx_slrd_lcl(bnd_idx) = 0._r8
+               flx_slri_lcl(bnd_idx) = 1._r8
+            ENDIF
+
+            ! Pre-emptive error handling: aerosols can reap havoc on these absorptive bands.
+            ! Since extremely high soot concentrations have a negligible effect on these bands, zero them.
+            IF ( (numrad_snw == 5).and.((bnd_idx == 5).or.(bnd_idx == 4)) ) THEN
+               mss_cnc_aer_lcl(:,:) = 0._r8
+            ENDIF
+
+            IF ( (numrad_snw == 3).and.(bnd_idx == 3) ) THEN
+               mss_cnc_aer_lcl(:,:) = 0._r8
+            ENDIF
+
+            ! Define local Mie parameters based on snow grain size and aerosol species,
+            !  retrieved from a lookup table.
+            IF (flg_slr_in == 1) THEN
+               DO i=snl_top,snl_btm,1
+                  IF (i<kfrsnl) THEN
+                     lyr_typ(i) = 1 ! snow layer
+                     rds_idx = snw_rds_lcl(i) - snw_rds_min_tbl + 1
+                     ! snow optical properties (direct radiation)
+                     ss_alb_snw_lcl(i)      = ss_alb_snw_drc(rds_idx,bnd_idx)
+                     asm_prm_snw_lcl(i)     = asm_prm_snw_drc(rds_idx,bnd_idx)
+                     ext_cff_mss_snw_lcl(i) = ext_cff_mss_snw_drc(rds_idx,bnd_idx)
+                  ELSE
+                     !write(iulog,*) "CAW c",c_idx,"bnd",bnd_idx,"layer",i,"rhos=",rhos
+                     lyr_typ(i) = 2 ! indicates an ice layer
+                     rds_idx = snw_rds_lcl(i) - snw_rds_min_tbl + 1
+                     ! ice optical properties (direct radiation)
+                     sca_cff_vlm_airbbl_lcl(i) = sca_cff_vlm_airbbl(rds_idx,bnd_idx)
+                     asm_prm_snw_lcl(i)        = asm_prm_airbbl(rds_idx,bnd_idx)
+                     abs_cff_mss_ice_lcl(i)    = abs_cff_mss_ice(bnd_idx)
+                     vlm_frac_air(i)           = (rho_ice - ice_density_wgted) / rho_ice;
+                     ext_cff_mss_snw_lcl(i)    = ((sca_cff_vlm_airbbl_lcl(i) * &
+                        vlm_frac_air(i)) /ice_density_wgted) + abs_cff_mss_ice_lcl(i)
+                     ss_alb_snw_lcl(i)         = ((sca_cff_vlm_airbbl_lcl(i) * &
+                        vlm_frac_air(i)) /ice_density_wgted) / ext_cff_mss_snw_lcl(i)
+
+                  ENDIF
+               ENDDO
+            ELSEIF (flg_slr_in == 2) THEN
+               DO i=snl_top,snl_btm,1
+                  IF (i<kfrsnl) THEN
+                     rds_idx = snw_rds_lcl(i) - snw_rds_min_tbl + 1
+                     ! snow optical properties (diffuse radiation)
+                     ss_alb_snw_lcl(i)      = ss_alb_snw_dfs(rds_idx,bnd_idx)
+                     asm_prm_snw_lcl(i)     = asm_prm_snw_dfs(rds_idx,bnd_idx)
+                     ext_cff_mss_snw_lcl(i) = ext_cff_mss_snw_dfs(rds_idx,bnd_idx)
+                  ELSE
+                     !rhos = (h2osoi_liq_lcl(i)+h2osoi_ice_lcl(i)) / dz_lcl(i)
+                     !write(iulog,*) "CAW c",c_idx,"bnd",bnd_idx,"layer",i,"rhos=",rhos
+                     lyr_typ(i) = 2 ! indicates an ice layer
+                     rds_idx = snw_rds_lcl(i) - snw_rds_min_tbl + 1
+                     ! ice optical properties (diffuse radiation)
+                     sca_cff_vlm_airbbl_lcl(i) = sca_cff_vlm_airbbl(rds_idx,bnd_idx)
+                     asm_prm_snw_lcl(i)        = asm_prm_airbbl(rds_idx,bnd_idx)
+                     abs_cff_mss_ice_lcl(i)    = abs_cff_mss_ice(bnd_idx)
+                     vlm_frac_air(i)           = (rho_ice - ice_density_wgted) / rho_ice;
+                     ext_cff_mss_snw_lcl(i)    = ((sca_cff_vlm_airbbl_lcl(i) * &
+                        vlm_frac_air(i)) /ice_density_wgted) + abs_cff_mss_ice_lcl(i)
+                     ss_alb_snw_lcl(i)         = ((sca_cff_vlm_airbbl_lcl(i) * &
+                        vlm_frac_air(i)) /ice_density_wgted) / ext_cff_mss_snw_lcl(i)
+                  ENDIF
+               ENDDO
+            ENDIF
+
+            !H. Wang
+            ! aerosol species 1 optical properties
+            ! ss_alb_aer_lcl(1)        = ss_alb_bc1(bnd_idx)
+            ! asm_prm_aer_lcl(1)       = asm_prm_bc1(bnd_idx)
+            ! ext_cff_mss_aer_lcl(1)   = ext_cff_mss_bc1(bnd_idx)
+
+            ! aerosol species 2 optical properties
+            ! ss_alb_aer_lcl(2)        = ss_alb_bc2(bnd_idx)
+            ! asm_prm_aer_lcl(2)       = asm_prm_bc2(bnd_idx)
+            ! ext_cff_mss_aer_lcl(2)   = ext_cff_mss_bc2(bnd_idx)
+            !H. Wang
+            ! aerosol species 3 optical properties
+            ss_alb_aer_lcl(3)        = ss_alb_oc1(bnd_idx)
+            asm_prm_aer_lcl(3)       = asm_prm_oc1(bnd_idx)
+            ext_cff_mss_aer_lcl(3)   = ext_cff_mss_oc1(bnd_idx)
+
+            ! aerosol species 4 optical properties
+            ss_alb_aer_lcl(4)        = ss_alb_oc2(bnd_idx)
+            asm_prm_aer_lcl(4)       = asm_prm_oc2(bnd_idx)
+            ext_cff_mss_aer_lcl(4)   = ext_cff_mss_oc2(bnd_idx)
+
+            ! aerosol species 5 optical properties
+            ss_alb_aer_lcl(5)        = ss_alb_dst1(bnd_idx)
+            asm_prm_aer_lcl(5)       = asm_prm_dst1(bnd_idx)
+            ext_cff_mss_aer_lcl(5)   = ext_cff_mss_dst1(bnd_idx)
+
+            ! aerosol species 6 optical properties
+            ss_alb_aer_lcl(6)        = ss_alb_dst2(bnd_idx)
+            asm_prm_aer_lcl(6)       = asm_prm_dst2(bnd_idx)
+            ext_cff_mss_aer_lcl(6)   = ext_cff_mss_dst2(bnd_idx)
+
+            ! aerosol species 7 optical properties
+            ss_alb_aer_lcl(7)        = ss_alb_dst3(bnd_idx)
+            asm_prm_aer_lcl(7)       = asm_prm_dst3(bnd_idx)
+            ext_cff_mss_aer_lcl(7)   = ext_cff_mss_dst3(bnd_idx)
+
+            ! aerosol species 8 optical properties
+            ss_alb_aer_lcl(8)        = ss_alb_dst4(bnd_idx)
+            asm_prm_aer_lcl(8)       = asm_prm_dst4(bnd_idx)
+            ext_cff_mss_aer_lcl(8)   = ext_cff_mss_dst4(bnd_idx)
+            ss_alb_aer_lcl(9)        = ss_alb_dst5(bnd_idx)
+            asm_prm_aer_lcl(9)       = asm_prm_dst5(bnd_idx)
+            ext_cff_mss_aer_lcl(9)   = ext_cff_mss_dst5(bnd_idx)
+
+
+            ! 1. snow and aerosol layer column mass (L_snw, L_aer [kg/m^2])
+            ! 2. optical Depths (tau_snw, tau_aer)
+            ! 3. weighted Mie properties (tau, omega, g)
+
+            ! Weighted Mie parameters of each layer
+            DO i=snl_top,snl_btm,1
+#ifdef MODAL_AER
+               !mgf++ within-ice and external BC optical properties
+               !
+               ! Lookup table indices for BC optical properties,
+               ! dependent on snow grain size and BC particle
+               ! size.
+
+               ! valid for 25 < snw_rds < 1625 um:
+               IF (snw_rds_lcl(i) < 125) THEN
+                  tmp1 = snw_rds_lcl(i)/50
+                  idx_bcint_icerds = nint(tmp1)
+               ELSEIF (snw_rds_lcl(i) < 175) THEN
+                  idx_bcint_icerds = 2
+               ELSE
+                  tmp1 = (snw_rds_lcl(i)/250)+2
+                  idx_bcint_icerds = nint(tmp1)
+               ENDIF
+
+               ! valid for 25 < bc_rds < 525 nm
+               idx_bcint_nclrds = nint(rds_bcint_lcl(i)/50)
+               idx_bcext_nclrds = nint(rds_bcext_lcl(i)/50)
+
+               ! check bounds:
+               IF (idx_bcint_icerds < idx_bcint_icerds_min) idx_bcint_icerds = idx_bcint_icerds_min
+               IF (idx_bcint_icerds > idx_bcint_icerds_max) idx_bcint_icerds = idx_bcint_icerds_max
+               IF (idx_bcint_nclrds < idx_bc_nclrds_min) idx_bcint_nclrds = idx_bc_nclrds_min
+               IF (idx_bcint_nclrds > idx_bc_nclrds_max) idx_bcint_nclrds = idx_bc_nclrds_max
+               IF (idx_bcext_nclrds < idx_bc_nclrds_min) idx_bcext_nclrds = idx_bc_nclrds_min
+               IF (idx_bcext_nclrds > idx_bc_nclrds_max) idx_bcext_nclrds = idx_bc_nclrds_max
+
+               ! print ice index (debug):
+               !write(iulog,*) "MGF: ice index= ", idx_bcint_icerds
+
+               ! retrieve absorption enhancement factor for within-ice BC
+               enh_fct = bcenh(bnd_idx,idx_bcint_nclrds,idx_bcint_icerds)
+
+               ! get BC optical properties (moved from above)
+               ! aerosol species 1 optical properties (within-ice BC)
+               ss_alb_aer_lcl(1)        = ss_alb_bc1(bnd_idx,idx_bcint_nclrds)
+               asm_prm_aer_lcl(1)       = asm_prm_bc1(bnd_idx,idx_bcint_nclrds)
+               ext_cff_mss_aer_lcl(1)   = ext_cff_mss_bc1(bnd_idx,idx_bcint_nclrds)*enh_fct
+
+               ! aerosol species 2 optical properties (external BC)
+               ss_alb_aer_lcl(2)        = ss_alb_bc2(bnd_idx,idx_bcext_nclrds)
+               asm_prm_aer_lcl(2)       = asm_prm_bc2(bnd_idx,idx_bcext_nclrds)
+               ext_cff_mss_aer_lcl(2)   = ext_cff_mss_bc2(bnd_idx,idx_bcext_nclrds)
+
+#else
+               ! bulk aerosol treatment (BC optical properties independent
+               ! of BC and ice grain size)
+               ! aerosol species 1 optical properties (within-ice BC)
+               ss_alb_aer_lcl(1)        = ss_alb_bc1(bnd_idx)
+               asm_prm_aer_lcl(1)       = asm_prm_bc1(bnd_idx)
+               ext_cff_mss_aer_lcl(1)   = ext_cff_mss_bc1(bnd_idx)
+
+               ! aerosol species 2 optical properties
+               ss_alb_aer_lcl(2)        = ss_alb_bc2(bnd_idx)
+               asm_prm_aer_lcl(2)       = asm_prm_bc2(bnd_idx)
+               ext_cff_mss_aer_lcl(2)   = ext_cff_mss_bc2(bnd_idx)
+#endif
+               !mgf--
+
+               L_snw(i)   = h2osno_ice_lcl(i)+h2osno_liq_lcl(i)
+               tau_snw(i) = L_snw(i)*ext_cff_mss_snw_lcl(i)
+
+
+               DO j=1,sno_nbr_aer
+                  L_aer(i,j)   = L_snw(i)*mss_cnc_aer_lcl(i,j)
+                  tau_aer(i,j) = L_aer(i,j)*ext_cff_mss_aer_lcl(j)
+               ENDDO
+
+
+               tau_sum   = 0._r8
+               omega_sum = 0._r8
+               g_sum     = 0._r8
+
+               DO j=1,sno_nbr_aer
+                  tau_sum    = tau_sum + tau_aer(i,j)
+                  omega_sum  = omega_sum + (tau_aer(i,j)*ss_alb_aer_lcl(j))
+                  g_sum      = g_sum + (tau_aer(i,j)*ss_alb_aer_lcl(j)*asm_prm_aer_lcl(j))
+               ENDDO
+
+               ! --------------------------------------glacier algae--------------------------------------------
+               ss_alb_glcalg_lcl      = ss_alb_glcalg(bnd_idx)
+               ext_xsc_glcalg_lcl     = ext_xsc_glcalg(bnd_idx)
+               asm_prm_glcalg_lcl     = asm_prm_glcalg(bnd_idx)
+
+               IF (use_snicar_algae .and. i == snl_top .and. cellA_ice > 0.0_r8) THEN
+                  L_glcalg(i)   = cellA_ice               ! Areal cell number concentration of algae [cells m⁻²]
+                  tau_glcalg(i) = L_glcalg(i) * ext_xsc_glcalg_lcl
+
+                  tau_sum   = tau_sum + tau_glcalg(i)
+                  omega_sum = omega_sum + tau_glcalg(i) * ss_alb_glcalg_lcl
+                  g_sum     = g_sum + tau_glcalg(i) * ss_alb_glcalg_lcl * asm_prm_glcalg_lcl
+
+               ELSE
+                  ! glacier algae in non-top glacier layers are removed.
+                  L_glcalg(i) = 0.0_r8
+                  tau_glcalg(i) = 0.0_r8
+               ENDIF
+               ! --------------------------------------glacier algae--------------------------------------------
+
+               tau(i)    = tau_sum + tau_snw(i)
+               omega(i)  = (1/tau(i))*(omega_sum+(ss_alb_snw_lcl(i)*tau_snw(i)))
+               g(i)      = (1/(tau(i)*omega(i)))*(g_sum+ (asm_prm_snw_lcl(i)*ss_alb_snw_lcl(i)*tau_snw(i)))
+
+            ENDDO ! endWeighted Mie parameters of each layer
+
+            ! DELTA transformations, IF requested
+            IF (DELTA == 1) THEN
+               DO i=snl_top,snl_btm,1
+                  g_star(i)     = g(i)/(1+g(i))
+                  omega_star(i) = ((1-(g(i)**2))*omega(i)) / (1-(omega(i)*(g(i)**2)))
+                  tau_star(i)   = (1-(omega(i)*(g(i)**2)))*tau(i)
+               ENDDO
+            ELSE
+               DO i=snl_top,snl_btm,1
+                  g_star(i)     = g(i)
+                  omega_star(i) = omega(i)
+                  tau_star(i)   = tau(i)
+               ENDDO
+            ENDIF
+
+            ! Begin radiative transfer solver
+            ! Given input vertical profiles of optical properties, evaluate the
+            ! monochromatic Delta-Eddington adding-doubling solution
+
+            ! note that trndir, trntdr, trndif, rupdir, rupdif, rdndif
+            ! are variables at the layer interface,
+            ! for snow with layers rangeing from snl_top to snl_btm
+            ! there are snl_top to snl_btm+1 layer interface
+            snl_btm_itf = snl_btm + 1
+
+            DO i = snl_top,snl_btm_itf,1
+               trndir(i) = c0
+               trntdr(i) = c0
+               trndif(i) = c0
+               rupdir(i) = c0
+               rupdif(i) = c0
+               rdndif(i) = c0
+            ENDDO
+
+            ! initialize top interface of top layer
+            trndir(snl_top) = c1
+            trntdr(snl_top) = c1
+            trndif(snl_top) = c1
+            rdndif(snl_top) = c0
+
+            ! begin main level loop
+            ! for layer interfaces except for the very bottom
+            DO i = snl_top,snl_btm,1
+
+               ! initialize all layer apparent optical properties to 0
+               rdir  (i) = c0
+               rdif_a(i) = c0
+               rdif_b(i) = c0
+               tdir  (i) = c0
+               tdif_a(i) = c0
+               tdif_b(i) = c0
+               trnlay(i) = c0
+
+               ! compute next layer Delta-eddington solution only IF total transmission
+               ! of radiation to the interface just above the layer exceeds trmin.
+
+               IF (trntdr(i) > trmin ) THEN
+                  ! calculation over layers with penetrating radiation
+
+                  ! delta-transformed single-scattering properties
+                  ! of this layer
+                  ts = tau_star(i)
+                  ws = omega_star(i)
+                  gs = g_star(i)
+
+                  ! Delta-Eddington solution expressions
+
+                  lm = sqrt(c3*(c1-ws)*(c1 - ws*gs))  !lm = el(ws,gs)
+                  ue = c1p5*(c1 - ws*gs)/lm           !ue = u(ws,gs,lm)
+                  extins = max(exp_min, exp(-lm*ts))
+                  ne = ((ue+c1)*(ue+c1)/extins) - ((ue-c1)*(ue-c1)*extins) !ne = n(ue,extins)
+
+                  ! first calculation of rdif, tdif using Delta-Eddington formulas
+                  rdif_a(i) = (ue**2-c1)*(c1/extins - extins)/ne
+                  tdif_a(i) = c4*ue/ne
+
+                  ! evaluate rdir,tdir for direct beam
+                  trnlay(i) = max(exp_min, exp(-ts/mu_not))
+
+                  ! Delta-Eddington solution expressions
+                  alp = cp75*ws*mu_not*((c1 + gs*(c1-ws))/(c1 - lm*lm*mu_not*mu_not))
+                  gam = cp5*ws*((c1 + c3*gs*(c1-ws)*mu_not*mu_not)/(c1-lm*lm*mu_not*mu_not))
+                  apg = alp + gam
+                  amg = alp - gam
+
+                  rdir(i) = apg*rdif_a(i) +  amg*(tdif_a(i)*trnlay(i) - c1)
+                  tdir(i) = apg*tdif_a(i) + (amg* rdif_a(i)-apg+c1)*trnlay(i)
+
+                  ! recalculate rdif,tdif using direct angular integration over rdir,tdir,
+                  ! since Delta-Eddington rdif formula is not well-behaved (it is usually
+                  ! biased low and can even be negative); use ngmax angles and gaussian
+                  ! integration for most accuracy:
+                  R1 = rdif_a(i) ! use R1 as temporary
+                  T1 = tdif_a(i) ! use T1 as temporary
+                  swt = c0
+                  smr = c0
+                  smt = c0
+                  DO ng=1,ngmax
+                     mu  = difgauspt(ng)
+                     gwt = difgauswt(ng)
+                     swt = swt + mu*gwt
+                     trn = max(exp_min, exp(-ts/mu))
+                     ! alp = alpha(ws,mu,gs,lm)
+                     ! gam = agamm(ws,mu,gs,lm)
+                     alp = cp75*ws*mu*((c1 + gs*(c1-ws))/(c1 - lm*lm*mu*mu))
+                     gam = cp5*ws*((c1 + c3*gs*(c1-ws)*mu*mu)/(c1-lm*lm*mu*mu))
+                     apg = alp + gam
+                     amg = alp - gam
+                     rdr = apg*R1 + amg*T1*trn - amg
+                     tdr = apg*T1 + amg*R1*trn - apg*trn + trn
+                     smr = smr + mu*rdr*gwt
+                     smt = smt + mu*tdr*gwt
+                  ENDDO      ! ng
+                  rdif_a(i) = smr/swt
+                  tdif_a(i) = smt/swt
+
+                  ! homogeneous layer
+                  rdif_b(i) = rdif_a(i)
+                  tdif_b(i) = tdif_a(i)
+
+                  !  Fresnel Code -- start round 2
+                  IF( i == kfrsnl ) THEN
+                     ! compute fresnel reflection and transmission
+                     ! amplitudes for two polarizations: 1=perpendicular
+                     ! and 2=parallel to he plane containing incident,
+                     ! reflected and refracted rays.
+                     temp1      = (refindx_re(bnd_idx)*refindx_re(bnd_idx))-(refindx_im(bnd_idx)*refindx_im(bnd_idx))+(sin(acos(coszen))*sin(acos(coszen)))
+                     temp2      = (refindx_re(bnd_idx)*refindx_re(bnd_idx))-(refindx_im(bnd_idx)*refindx_im(bnd_idx))-(sin(acos(coszen))*sin(acos(coszen)))
+                     nreal      = (sqrt(2._r8)/2._r8)* sqrt(temp1 + sqrt( (temp2*temp2) + (4*refindx_re(bnd_idx)*refindx_re(bnd_idx)*refindx_im(bnd_idx)*refindx_im(bnd_idx)) ) )
+                     !mu0n      = sqrt(c1-((c1-(coszen(c_idx))**2)/(refindx*refindx))) !SZA under the refractive boundary
+                     !mu0n      = sqrt(c1-((c1-(coszen(c_idx))**2)/nreal))
+                     mu0n      = cos(asin(sin(acos(coszen))/nreal))
+                     mu0= mu_not
+
+                     R1 = (mu0 - nreal*mu0n) / &
+                        (mu0 + nreal*mu0n)
+                     R2 = (nreal*mu0 - mu0n) / &
+                        (nreal*mu0 + mu0n)
+                     T1 = c2*mu0 / &
+                        (mu0 + nreal*mu0n)
+                     T2 = c2*mu0 / &
+                        (nreal*mu0 + mu0n)
+
+                     ! unpolarized light for direct beam
+                     Rf_dir_a = cp5 * (R1*R1 + R2*R2)
+                     !Tf_dir_a = cp5 * (T1*T1 + T2*T2)*refindx*mu0n/mu0
+                     Tf_dir_a = cp5 * (T1*T1 + T2*T2)*nreal*mu0n/mu0
+
+                     ! precalculated diffuse reflectivities and
+                     ! transmissivities for incident radiation above and
+                     ! below fresnel layer, using the direct albedos and
+                     ! accounting for complete internal reflection from
+                     ! below; precalculated because high order number of
+                     ! gaussian points (~256) is required for convergence:
+
+                     ! above
+                     !Rf_dif_a = cp063
+                     Rf_dif_a = dif_a(bnd_idx)
+                     Tf_dif_a = c1 - Rf_dif_a
+                     ! below
+                     !Rf_dif_b = cp455
+                     Rf_dif_b = dif_b(bnd_idx)
+                     Tf_dif_b = c1 - Rf_dif_b
+
+
+                     ! the i = kfrsnl layer properties are updated to
+                     ! combined the fresnel (refractive) layer, always
+                     ! taken to be above he present layer i (i.e. be the
+                     ! top interface):
+                     rintfc   = c1 / (c1-Rf_dif_b*rdif_a(i))
+                     tdir(i)   = Tf_dir_a*tdir(i) + &
+                        Tf_dir_a*rdir(i) * &
+                        Rf_dif_b*rintfc*tdif_a(i)
+                     rdir(i)   = Rf_dir_a + &
+                        Tf_dir_a*rdir(i) * &
+                        rintfc*Tf_dif_b
+                     rdif_a(i) = Rf_dif_a + &
+                        Tf_dif_a*rdif_a(i) * &
+                        rintfc*Tf_dif_b
+                     rdif_b(i) = rdif_b(i) + &
+                        tdif_b(i)*Rf_dif_b * &
+                        rintfc*tdif_a(i)
+                     tdif_a(i) = tdif_a(i)*rintfc*Tf_dif_a
+                     tdif_b(i) = tdif_b(i)*rintfc*Tf_dif_b
+
+                     ! update trnlay to include fresnel transmission
+                     trnlay(i) = Tf_dir_a*trnlay(i)
+
+                  ENDIF      ! i = kfrsnl
+                  !  Fresnel code - END
+
+
+
+               ENDIF ! trntdr(k) > trmin
+
+               ! Calculate the solar beam transmission, total transmission, and
+               ! reflectivity for diffuse radiation from below at interface i,
+               ! the top of the current layer k:
+               !
+               !              layers       interface
+               !
+               !       ---------------------  i-1
+               !                i-1
+               !       ---------------------  i
+               !                 i
+               !       ---------------------
+
+               trndir(i+1) = trndir(i)*trnlay(i)
+               refkm1      = c1/(c1 - rdndif(i)*rdif_a(i))
+               tdrrdir     = trndir(i)*rdir(i)
+               tdndif      = trntdr(i) - trndir(i)
+               trntdr(i+1) = trndir(i)*tdir(i) + &
+                  (tdndif + tdrrdir*rdndif(i))*refkm1*tdif_a(i)
+               rdndif(i+1) = rdif_b(i) + &
+                  (tdif_b(i)*rdndif(i)*refkm1*tdif_a(i))
+               trndif(i+1) = trndif(i)*refkm1*tdif_a(i)
+
+            ENDDO       ! i    END main level loop
+
+
+            ! compute reflectivity to direct and diffuse radiation for layers
+            ! below by adding succesive layers starting from the underlying
+            ! ground and working upwards:
+            !
+            !              layers       interface
+            !
+            !       ---------------------  i
+            !                 i
+            !       ---------------------  i+1
+            !                i+1
+            !       ---------------------
+
+            ! set the underlying ground albedo == albedo of near-IR
+            ! unless bnd_idx == 1, for visible
+            rupdir(snl_btm_itf) = albsfc(2)
+            rupdif(snl_btm_itf) = albsfc(2)
+            IF (bnd_idx == 1) THEN
+               rupdir(snl_btm_itf) = albsfc(1)
+               rupdif(snl_btm_itf) = albsfc(1)
+            ENDIF
+            !write(iulog,*) "CAW c",c_idx,"bnd",bnd_idx,"layer",i,"albsfc",albsfc(c_idx,1:2)
+
+            DO i=snl_btm,snl_top,-1
+               ! interface scattering
+               refkp1        = c1/( c1 - rdif_b(i)*rupdif(i+1))
+               ! dir from top layer plus exp tran ref from lower layer, interface
+               ! scattered and tran thru top layer from below, plus diff tran ref
+               ! from lower layer with interface scattering tran thru top from below
+               rupdir(i) = rdir(i) &
+                  + (        trnlay(i)  *rupdir(i+1) &
+                  +  (tdir(i)-trnlay(i))*rupdif(i+1))*refkp1*tdif_b(i)
+               ! dif from top layer from above, plus dif tran upwards reflected and
+               ! interface scattered which tran top from below
+               rupdif(i) = rdif_a(i) + tdif_a(i)*rupdif(i+1)*refkp1*tdif_b(i)
+            ENDDO       ! i
+
+            ! net flux (down-up) at each layer interface from the
+            ! snow top (i = snl_top) to bottom interface above land (i = snl_btm_itf)
+            ! the interface reflectivities and transmissivities required
+            ! to evaluate interface fluxes are returned from solution_dEdd;
+            ! now compute up and down fluxes for each interface, using the
+            ! combined layer properties at each interface:
+            !
+            !              layers       interface
+            !
+            !       ---------------------  i
+            !                 i
+            !       ---------------------
+
+            DO i = snl_top, snl_btm_itf
+               ! interface scattering
+               refk          = c1/(c1 - rdndif(i)*rupdif(i))
+               ! dir tran ref from below times interface scattering, plus diff
+               ! tran and ref from below times interface scattering
+               ! fdirup(i) = (trndir(i)*rupdir(i) + &
+               !                 (trntdr(i)-trndir(i))  &
+               !                 *rupdif(i))*refk
+               ! dir tran plus total diff trans times interface scattering plus
+               ! dir tran with up dir ref and down dif ref times interface scattering
+               ! fdirdn(i) = trndir(i) + (trntdr(i) &
+               !               - trndir(i) + trndir(i)  &
+               !               *rupdir(i)*rdndif(i))*refk
+               ! diffuse tran ref from below times interface scattering
+               ! fdifup(i) = trndif(i)*rupdif(i)*refk
+               ! diffuse tran times interface scattering
+               ! fdifdn(i) = trndif(i)*refk
+
+               ! netflux, down - up
+               ! dfdir = fdirdn - fdirup
+               dfdir(i) = trndir(i) &
+                  + (trntdr(i)-trndir(i)) * (c1 - rupdif(i)) * refk &
+                  -  trndir(i)*rupdir(i)  * (c1 - rdndif(i)) * refk
+               IF (dfdir(i) < puny) dfdir(i) = c0
+               ! dfdif = fdifdn - fdifup
+               dfdif(i) = trndif(i) * (c1 - rupdif(i)) * refk
+               IF (dfdif(i) < puny) dfdif(i) = c0
+            ENDDO       ! k
+
+            ! SNICAR_AD_RT is called twice for direct and diffuse incident fluxes
+            ! direct incident
+            IF (flg_slr_in == 1) THEN
+               albedo = rupdir(snl_top)
+               dftmp  = dfdir
+               refk   = c1/(c1 - rdndif(snl_top)*rupdif(snl_top))
+               F_sfc_pls = (trndir(snl_top)*rupdir(snl_top) + &
+                  (trntdr(snl_top)-trndir(snl_top))  &
+                  *rupdif(snl_top))*refk
+               !IF (kfrsnl==1) THEN
+               !   write(iulog,*) "CAW c",c_idx,"DIRECT ice alb", rupdir(1)
+               !ENDIF
+               !diffuse incident
+            ELSE
+               albedo = rupdif(snl_top)
+               dftmp  = dfdif
+               refk   = c1/(c1 - rdndif(snl_top)*rupdif(snl_top))
+               F_sfc_pls = trndif(snl_top)*rupdif(snl_top)*refk
+               !IF (kfrsnl==1) THEN
+               !   write(iulog,*) "CAW c",c_idx,"DIFF ice alb", rupdir(1)
+               !ENDIF
+            ENDIF
+
+            ! Absorbed flux in each layer
+            DO i=snl_top,snl_btm,1
+               F_abs(i) = dftmp(i)-dftmp(i+1)
+               flx_abs_lcl(i,bnd_idx) = F_abs(i)
+
+               IF (p_is_master) THEN
+                  IF (flx_abs_lcl(i,bnd_idx) < -0.00001) THEN
+                     write (iulog,"(a,e13.6,a,i6)") "SNICAR ERROR: negative absoption : ", flx_abs_lcl(i,bnd_idx)
+                     write(iulog,*) "SNICAR_AD STATS: snw_rds(0)= ", snw_rds(0)
+                     write(iulog,*) "SNICAR_AD STATS: L_snw(0)= ", L_snw(0)
+                     write(iulog,*) "SNICAR_AD STATS: h2osno= ", h2osno_lcl, " snl= ", snl_lcl
+                     write(iulog,*) "SNICAR_AD STATS: soot1(0)= ", mss_cnc_aer_lcl(0,1)
+                     write(iulog,*) "SNICAR_AD STATS: soot2(0)= ", mss_cnc_aer_lcl(0,2)
+                     write(iulog,*) "SNICAR_AD STATS: dust1(0)= ", mss_cnc_aer_lcl(0,3)
+                     write(iulog,*) "SNICAR_AD STATS: dust2(0)= ", mss_cnc_aer_lcl(0,4)
+                     write(iulog,*) "SNICAR_AD STATS: dust3(0)= ", mss_cnc_aer_lcl(0,5)
+                     write(iulog,*) "SNICAR_AD STATS: dust4(0)= ", mss_cnc_aer_lcl(0,6)
+                     CALL abort
+                  ENDIF
+               ENDIF
+
+            ENDDO
+
+!           ! absobed flux by the underlying ground
+!           F_btm_net = dftmp(snl_btm_itf)
+!
+!           ! note here, snl_btm_itf = 1 by snow column set up in CLM
+!           flx_abs_lcl(snl_btm,bnd_idx) = F_btm_net
+!
+!           IF (flg_nosnl == 1) THEN
+!              ! IF there are no snow layers (but still snow), all absorbed energy must be in top soil layer
+!              !flx_abs_lcl(:,bnd_idx) = 0._r8
+!              !flx_abs_lcl(1,bnd_idx) = F_abs(0) + F_btm_net
+!
+!              ! changed on 20070408:
+!              ! OK to put absorbed energy in the fictitous snow layer because routine SurfaceRadiation
+!              ! handles the case of no snow layers. THEN, IF a snow layer is addded between now and
+!              ! SurfaceRadiation (called in CanopyHydrology), absorbed energy will be properly distributed.
+!              flx_abs_lcl(0,bnd_idx) = F_abs(0)
+!              flx_abs_lcl(1,bnd_idx) = F_btm_net
+!           ENDIF
+!
+!           !Underflow check (we've already tripped the error condition above)
+!           DO i=snl_top,snl_btm,1 ! changed to snl btm
+!           IF (flx_abs_lcl(i,bnd_idx) < 0._r8) THEN
+!                 flx_abs_lcl(i,bnd_idx) = 0._r8
+!              ENDIF
+!           ENDDO
+!
+!           F_abs_sum = 0._r8
+!           DO i=snl_top,snl_btm,1
+!              F_abs_sum = F_abs_sum + F_abs(i)
+!           ENDDO
+!
+!
+!           ! Energy conservation check:
+!           ! Incident direct+diffuse radiation equals (absorbed+bulk_transmitted+bulk_reflected)
+!           energy_sum = (mu_not*pi*flx_slrd_lcl(bnd_idx)) + flx_slri_lcl(bnd_idx) - (F_abs_sum + F_btm_net + F_sfc_pls)
+!           IF (abs(energy_sum) > 0.00001_r8) THEN
+!              write (iulog,"(a,e13.6,a,i6,a,i6)") "SNICAR ERROR: Energy conservation error of : ", energy_sum, &
+!                   " at timestep: ", nstep, " at column: ", c_idx
+!              write(iulog,*) "F_abs_sum: ",F_abs_sum
+!              write(iulog,*) "F_btm_net: ",F_btm_net
+!              write(iulog,*) "F_sfc_pls: ",F_sfc_pls
+!              write(iulog,*) "mu_not*pi*flx_slrd_lcl(bnd_idx): ", mu_not*pi*flx_slrd_lcl(bnd_idx)
+!              write(iulog,*) "flx_slri_lcl(bnd_idx)", flx_slri_lcl(bnd_idx)
+!               write(iulog,*) "bnd_idx", bnd_idx
+!              write(iulog,*) "F_abs", F_abs
+!              write(iulog,*) "albedo", albedo
+!              CALL endrun(decomp_index=c_idx, elmlevel=namec, msg=errmsg(__FILE__, __LINE__))
+!           ENDIF
+
+            albout_lcl(bnd_idx) = albedo
+            ! Check that albedo is less than 1
+            IF (albout_lcl(bnd_idx) > 1.0) THEN
+               write (iulog,*) "SNICAR ERROR: Albedo > 1.0: "
+               write (iulog,*) "SNICAR STATS: bnd_idx= ",bnd_idx
+               write (iulog,*) "SNICAR STATS: albout_lcl(bnd)= ",albout_lcl(bnd_idx), &
+                  " albsfc_lcl(bnd_idx)= ",albsfc_lcl(bnd_idx)
+               write (iulog,*) "SNICAR STATS: h2osno= ", h2osno_lcl, " snl= ", snl_lcl
+               write (iulog,*) "SNICAR STATS: coszen= ", coszen, " flg_slr= ", flg_slr_in
+
+               write (iulog,*) "SNICAR STATS: soot(-4)= ", mss_cnc_aer_lcl(-4,1)
+               write (iulog,*) "SNICAR STATS: soot(-3)= ", mss_cnc_aer_lcl(-3,1)
+               write (iulog,*) "SNICAR STATS: soot(-2)= ", mss_cnc_aer_lcl(-2,1)
+               write (iulog,*) "SNICAR STATS: soot(-1)= ", mss_cnc_aer_lcl(-1,1)
+               write (iulog,*) "SNICAR STATS: soot(0)= ", mss_cnc_aer_lcl(0,1)
+
+               write (iulog,*) "SNICAR STATS: L_snw(-4)= ", L_snw(-4)
+               write (iulog,*) "SNICAR STATS: L_snw(-3)= ", L_snw(-3)
+               write (iulog,*) "SNICAR STATS: L_snw(-2)= ", L_snw(-2)
+               write (iulog,*) "SNICAR STATS: L_snw(-1)= ", L_snw(-1)
+               write (iulog,*) "SNICAR STATS: L_snw(0)= ", L_snw(0)
+
+               write (iulog,*) "SNICAR STATS: snw_rds(-4)= ", snw_rds(-4)
+               write (iulog,*) "SNICAR STATS: snw_rds(-3)= ", snw_rds(-3)
+               write (iulog,*) "SNICAR STATS: snw_rds(-2)= ", snw_rds(-2)
+               write (iulog,*) "SNICAR STATS: snw_rds(-1)= ", snw_rds(-1)
+               write (iulog,*) "SNICAR STATS: snw_rds(0)= ", snw_rds(0)
+
+               CALL abort
+               ! CALL endrun(decomp_index=c_idx, elmlevel=namec, msg=errmsg(__FILE__, __LINE__))
+            ENDIF
+
+         ENDDO   ! loop over wvl bands
+
+
+         ! Weight output NIR albedo appropriately
+         bare_ice_albout(1) = albout_lcl(1)
+         flx_sum         = 0._r8
+         DO bnd_idx= nir_bnd_bgn,nir_bnd_end
+            flx_sum = flx_sum + flx_wgt(bnd_idx)*albout_lcl(bnd_idx)
+         ENDDO
+         bare_ice_albout(2) = flx_sum / sum(flx_wgt(nir_bnd_bgn:nir_bnd_end))
+
+
+      ELSE
+         bare_ice_albout(:) = 0._r8
+         !bare_ice_albout(:) = albsfc
+
+
+
+      ENDIF ! IF there is bare land ice
+
+
+      lnd_ice_flg = lnd_ice
+
+
+      ! Qualifier for computing snow RT:
+      !  1) sunlight from atmosphere model
+      !  2) minimum amount of snow on ground.
+      !     Otherwise, set snow albedo to zero
+      IF ((coszen > 0._r8) .and. (h2osno_lcl > min_snw) ) THEN
+         IF ( (use_snicar_lndice).and. (lnd_ice ==1) ) THEN
+            ! Set spectral underlying surface albedos to their corresponding VIS or NIR albedos
+            albsfc_lcl(:) = albout_lcl(:)
+         ELSE
+            ! Set spectral underlying surface albedos to their corresponding VIS or NIR albedos
+            albsfc_lcl(1)                       = albsfc(1)
+            albsfc_lcl(nir_bnd_bgn:nir_bnd_end) = albsfc(2)
+         ENDIF
+         lnd_ice = 0
+         snl_btm = 0
+         kfrsnl  = 10
+
+         ! Set variables specific to ELM
+         IF (flg_snw_ice == 1) THEN
+            ! IF there is snow, but zero snow layers, we must create a layer locally.
+            ! This layer is presumed to have the fresh snow effective radius.
+            IF (snl > -1) THEN
+               flg_nosnl         =  1
+               snl_lcl           =  -1
+               h2osno_ice_lcl(0) =  h2osno_lcl
+               h2osno_liq_lcl(0) =  0._r8
+               snw_rds_lcl(0)    =  nint_snw_rds_min
+            ELSE
+               flg_nosnl         =  0
+               snl_lcl           =  snl
+               h2osno_liq_lcl(maxsnl+1:0) =  h2osno_liq(maxsnl+1:0)
+               h2osno_ice_lcl(maxsnl+1:0) =  h2osno_ice(maxsnl+1:0)
+               snw_rds_lcl(maxsnl+1:0)    =  snw_rds(:)
+            ENDIF
+
+            snl_btm   = 0
+            snl_top   = snl_lcl+1
+
+            ! Set variables specific to CSIM
+         ELSE
+            flg_nosnl         = 0
+            snl_lcl           = -1
+            h2osno_liq_lcl(maxsnl+1:0) = h2osno_liq(maxsnl+1:0)
+            h2osno_ice_lcl(maxsnl+1:0) = h2osno_ice(maxsnl+1:0)
+            snw_rds_lcl(maxsnl+1:0)    = snw_rds(:)
+            snl_btm           = 0
+            snl_top           = 0
+         ENDIF ! ENDIF flg_snw_ice == 1
+
+#ifdef MODAL_AER
+         !mgf++
+         !
+         ! Assume fixed BC effective radii of 100nm. This is close to
+         ! the effective radius of 95nm (number median radius of
+         ! 40nm) assumed for freshly-emitted BC in MAM.  Future
+         ! implementations may prognose the BC effective radius in
+         ! snow.
+         rds_bcint_lcl(:)  =  100._r8
+         rds_bcext_lcl(:)  =  100._r8
+         !mgf--
+#endif
+
+         ! Set local aerosol array
+         DO j=1,sno_nbr_aer
+            mss_cnc_aer_lcl(maxsnl+1:0,j) = mss_cnc_aer_in(:,j)
+         ENDDO
+
+         ! Set spectral underlying surface albedos to their corresponding VIS or NIR albedos
+         !albsfc_lcl(1)                       = albsfc(1)
+         !albsfc_lcl(nir_bnd_bgn:nir_bnd_end) = albsfc(2)
+
+         ! Error check for snow grain size:
+         IF (p_is_master) THEN
+            DO i=snl_top,snl_btm,1
+               IF ((snw_rds_lcl(i) < snw_rds_min_tbl) .or. (snw_rds_lcl(i) > snw_rds_max_tbl)) THEN
+                  write (iulog,*) "SNICAR ERROR: snow grain radius of ", snw_rds_lcl(i), " out of bounds."
+                  write (iulog,*) "flg_snw_ice= ", flg_snw_ice
+                  write (iulog,*) " level: ", i, " snl(c)= ", snl_lcl
+                  write (iulog,*) "h2osno(c)= ", h2osno_lcl
+                  CALL abort
+               ENDIF
+            ENDDO
+         ENDIF
+
+         ! Incident flux weighting parameters
+         !  - sum of all VIS bands must equal 1
+         !  - sum of all NIR bands must equal 1
+         !
+         ! Spectral bands (5-band case)
+         !  Band 1: 0.3-0.7um (VIS)
+         !  Band 2: 0.7-1.0um (NIR)
+         !  Band 3: 1.0-1.2um (NIR)
+         !  Band 4: 1.2-1.5um (NIR)
+         !  Band 5: 1.5-5.0um (NIR)
+         !
+         ! The following weights are appropriate for surface-incident flux in a mid-latitude winter atmosphere
+         !
+         ! 3-band weights
+         IF (numrad_snw==3) THEN
+            ! Direct:
+            IF (flg_slr_in == 1) THEN
+               flx_wgt(1) = 1._r8
+               flx_wgt(2) = 0.66628670195247_r8
+               flx_wgt(3) = 0.33371329804753_r8
+               ! Diffuse:
+            ELSEIF (flg_slr_in == 2) THEN
+               flx_wgt(1) = 1._r8
+               flx_wgt(2) = 0.77887652162877_r8
+               flx_wgt(3) = 0.22112347837123_r8
+            ENDIF
+
+            ! 5-band weights
+         ELSEIF(numrad_snw==5) THEN
+            ! Direct:
+            IF (flg_slr_in == 1) THEN
+               IF (atm_type_index == atm_type_default) THEN
+                  flx_wgt(1) = 1._r8
+                  flx_wgt(2) = 0.49352158521175_r8
+                  flx_wgt(3) = 0.18099494230665_r8
+                  flx_wgt(4) = 0.12094898498813_r8
+                  flx_wgt(5) = 0.20453448749347_r8
+               ELSE
+                  slr_zen = nint(acos(coszen) * 180._r8 / pi)
+                  IF (slr_zen>89) THEN
+                     slr_zen = 89
+                  ENDIF
+                  flx_wgt(1) = 1._r8
+                  flx_wgt(2) = flx_wgt_dir(atm_type_index, slr_zen+1, 2)
+                  flx_wgt(3) = flx_wgt_dir(atm_type_index, slr_zen+1, 3)
+                  flx_wgt(4) = flx_wgt_dir(atm_type_index, slr_zen+1, 4)
+                  flx_wgt(5) = flx_wgt_dir(atm_type_index, slr_zen+1, 5)
+               ENDIF
 
                ! Diffuse:
             ELSEIF (flg_slr_in == 2) THEN
                IF  (atm_type_index == atm_type_default) THEN
-                 flx_wgt(1) = 1._r8
-                 flx_wgt(2) = 0.58581507618433_r8
-                 flx_wgt(3) = 0.20156903770812_r8
-                 flx_wgt(4) = 0.10917889346386_r8
-                 flx_wgt(5) = 0.10343699264369_r8
-              ELSE
-                 flx_wgt(1) = 1._r8
-                 flx_wgt(2) = flx_wgt_dif(atm_type_index, 2)
-                 flx_wgt(3) = flx_wgt_dif(atm_type_index, 3)
-                 flx_wgt(4) = flx_wgt_dif(atm_type_index, 4)
-                 flx_wgt(5) = flx_wgt_dif(atm_type_index, 5)
-              ENDIF
+                  flx_wgt(1) = 1._r8
+                  flx_wgt(2) = 0.58581507618433_r8
+                  flx_wgt(3) = 0.20156903770812_r8
+                  flx_wgt(4) = 0.10917889346386_r8
+                  flx_wgt(5) = 0.10343699264369_r8
+               ELSE
+                  flx_wgt(1) = 1._r8
+                  flx_wgt(2) = flx_wgt_dif(atm_type_index, 2)
+                  flx_wgt(3) = flx_wgt_dif(atm_type_index, 3)
+                  flx_wgt(4) = flx_wgt_dif(atm_type_index, 4)
+                  flx_wgt(5) = flx_wgt_dif(atm_type_index, 5)
+               ENDIF
             ENDIF
-         ENDIF ! END IF numrad_snw
+         ENDIF ! ENDIF numrad_snw
 
          ! Loop over snow spectral bands
 
          exp_min = exp(-argmax)
          DO bnd_idx = 1,numrad_snw
 
-           ! note that we can remove flg_dover since this algorithm is
-           ! stable for mu_not > 0.01
+            ! note that we can remove flg_dover since this algorithm is
+            ! stable for mu_not > 0.01
 
-           ! mu_not is cosine solar zenith angle above the fresnel level; make
-           ! sure mu_not is large enough for stable and meaningful radiation
-           ! solution: .01 is like sun just touching horizon with its lower edge
-           ! equivalent to mu0 in sea-ice shortwave model ice_shortwave.F90
+            ! mu_not is cosine solar zenith angle above the fresnel level; make
+            ! sure mu_not is large enough for stable and meaningful radiation
+            ! solution: .01 is like sun just touching horizon with its lower edge
+            ! equivalent to mu0 in sea-ice shortwave model ice_shortwave.F90
             mu_not = max(coszen, cp01)
 
 
@@ -1749,7 +2878,7 @@ CONTAINS
                ENDDO
             ENDIF
 
-           ! Calculate the asymetry factors under different snow grain shapes
+            ! Calculate the asymetry factors under different snow grain shapes
             DO i=snl_top,snl_btm,1
                IF(snw_shp_lcl(i) == snow_shape_spheroid) THEN ! spheroid
                   diam_ice = 2._r8*snw_rds_lcl(i)
@@ -1775,9 +2904,9 @@ CONTAINS
                   ENDIF
                   fs_hex = 0.788_r8
                   IF(snw_ar_lcl(i) == 0._r8) THEN
-                    AR_tmp = 2.5_r8
+                     AR_tmp = 2.5_r8
                   ELSE
-                    AR_tmp = snw_ar_lcl(i)
+                     AR_tmp = snw_ar_lcl(i)
                   ENDIF
                   g_ice_Cg_tmp = g_b0 * ((fs_hex0/fs_hex)**g_b1) * (diam_ice**g_b2)
                   gg_ice_F07_tmp = g_F07_p0 + g_F07_p1 * log(AR_tmp) + g_F07_p2 * ((log(AR_tmp))**2)
@@ -1796,45 +2925,45 @@ CONTAINS
                   ENDIF
                   g_ice_Cg_tmp = g_b0 * ((fs_koch/fs_hex)**g_b1) * (diam_ice**g_b2)
                   gg_ice_F07_tmp = g_F07_p0 + g_F07_p1 * log(AR_tmp) + g_F07_p2 * ((log(AR_tmp))**2)
-              ENDIF
+               ENDIF
 
-              ! Linear interpolation for calculating the asymetry factor at band_idx.
-              IF(snw_shp_lcl(i) > 1) THEN
-                IF(bnd_idx == 1) THEN
-                  g_Cg_intp   = (g_ice_Cg_tmp(2)-g_ice_Cg_tmp(1))/(1.055_r8-0.475_r8)*(0.5_r8-0.475_r8) +g_ice_Cg_tmp(1)
-                  gg_F07_intp = (gg_ice_F07_tmp(2)-gg_ice_F07_tmp(1))/(1.055_r8-0.475_r8)*(0.5_r8-0.475_r8)+gg_ice_F07_tmp(1)
-                ELSEIF(bnd_idx == 2) THEN
-                  g_Cg_intp   = (g_ice_Cg_tmp(2)-g_ice_Cg_tmp(1))/(1.055_r8-0.475_r8)*(0.85_r8-0.475_r8)+g_ice_Cg_tmp(1)
-                gg_F07_intp = (gg_ice_F07_tmp(2)-gg_ice_F07_tmp(1))/(1.055_r8-0.475_r8)*(0.85_r8-0.475_r8)+gg_ice_F07_tmp(1)
-                ELSEIF(bnd_idx == 3) THEN
-                  g_Cg_intp   = (g_ice_Cg_tmp(3)-g_ice_Cg_tmp(2))/(1.655_r8-1.055_r8)*(1.1_r8-1.055_r8)&
-                                +g_ice_Cg_tmp(2)
-                  gg_F07_intp = (gg_ice_F07_tmp(3)-gg_ice_F07_tmp(2))/(1.655_r8-1.055_r8)*(1.1_r8-1.055_r8)&
-                                +gg_ice_F07_tmp(2)
-                ELSEIF(bnd_idx == 4) THEN
-                  g_Cg_intp   = (g_ice_Cg_tmp(3)-g_ice_Cg_tmp(2))/(1.655_r8-1.055_r8)*(1.35_r8-1.055_r8)&
-                                +g_ice_Cg_tmp(2)
-                  gg_F07_intp = (gg_ice_F07_tmp(3)-gg_ice_F07_tmp(2))/(1.655_r8-1.055_r8)*(1.35_r8-1.055_r8)&
-                                +gg_ice_F07_tmp(2)
-                ELSEIF(bnd_idx == 5) THEN
-                  g_Cg_intp   = (g_ice_Cg_tmp(6)-g_ice_Cg_tmp(5))/(3.75_r8-3.0_r8)*(3.25_r8-3.0_r8)&
-                                +g_ice_Cg_tmp(5)
-                  gg_F07_intp = (gg_ice_F07_tmp(6)-gg_ice_F07_tmp(5))/(3.75_r8-3.0_r8)*(3.25_r8-3.0_r8)&
-                                +gg_ice_F07_tmp(5)
-                ENDIF
-                g_ice_F07 = gg_F07_intp + (1._r8 - gg_F07_intp) / ss_alb_snw_lcl(i) / 2._r8
-                g_ice = g_ice_F07 * g_Cg_intp
-                asm_prm_snw_lcl(i) = g_ice
-              ENDIF
+               ! Linear interpolation for calculating the asymetry factor at band_idx.
+               IF(snw_shp_lcl(i) > 1) THEN
+                  IF(bnd_idx == 1) THEN
+                     g_Cg_intp   = (g_ice_Cg_tmp(2)-g_ice_Cg_tmp(1))/(1.055_r8-0.475_r8)*(0.5_r8-0.475_r8) +g_ice_Cg_tmp(1)
+                     gg_F07_intp = (gg_ice_F07_tmp(2)-gg_ice_F07_tmp(1))/(1.055_r8-0.475_r8)*(0.5_r8-0.475_r8)+gg_ice_F07_tmp(1)
+                  ELSEIF(bnd_idx == 2) THEN
+                     g_Cg_intp   = (g_ice_Cg_tmp(2)-g_ice_Cg_tmp(1))/(1.055_r8-0.475_r8)*(0.85_r8-0.475_r8)+g_ice_Cg_tmp(1)
+                     gg_F07_intp = (gg_ice_F07_tmp(2)-gg_ice_F07_tmp(1))/(1.055_r8-0.475_r8)*(0.85_r8-0.475_r8)+gg_ice_F07_tmp(1)
+                  ELSEIF(bnd_idx == 3) THEN
+                     g_Cg_intp   = (g_ice_Cg_tmp(3)-g_ice_Cg_tmp(2))/(1.655_r8-1.055_r8)*(1.1_r8-1.055_r8)&
+                        +g_ice_Cg_tmp(2)
+                     gg_F07_intp = (gg_ice_F07_tmp(3)-gg_ice_F07_tmp(2))/(1.655_r8-1.055_r8)*(1.1_r8-1.055_r8)&
+                        +gg_ice_F07_tmp(2)
+                  ELSEIF(bnd_idx == 4) THEN
+                     g_Cg_intp   = (g_ice_Cg_tmp(3)-g_ice_Cg_tmp(2))/(1.655_r8-1.055_r8)*(1.35_r8-1.055_r8)&
+                        +g_ice_Cg_tmp(2)
+                     gg_F07_intp = (gg_ice_F07_tmp(3)-gg_ice_F07_tmp(2))/(1.655_r8-1.055_r8)*(1.35_r8-1.055_r8)&
+                        +gg_ice_F07_tmp(2)
+                  ELSEIF(bnd_idx == 5) THEN
+                     g_Cg_intp   = (g_ice_Cg_tmp(6)-g_ice_Cg_tmp(5))/(3.75_r8-3.0_r8)*(3.25_r8-3.0_r8)&
+                        +g_ice_Cg_tmp(5)
+                     gg_F07_intp = (gg_ice_F07_tmp(6)-gg_ice_F07_tmp(5))/(3.75_r8-3.0_r8)*(3.25_r8-3.0_r8)&
+                        +gg_ice_F07_tmp(5)
+                  ENDIF
+                  g_ice_F07 = gg_F07_intp + (1._r8 - gg_F07_intp) / ss_alb_snw_lcl(i) / 2._r8
+                  g_ice = g_ice_F07 * g_Cg_intp
+                  asm_prm_snw_lcl(i) = g_ice
+               ENDIF
 
-              IF(asm_prm_snw_lcl(i) > 0.99_r8) THEN
-                asm_prm_snw_lcl(i) = 0.99_r8
-              ENDIF
+               IF(asm_prm_snw_lcl(i) > 0.99_r8) THEN
+                  asm_prm_snw_lcl(i) = 0.99_r8
+               ENDIF
 
             ENDDO
             !!!-END
 
-   !H. Wang
+            !H. Wang
             ! aerosol species 1 optical properties
             ! ss_alb_aer_lcl(1)        = ss_alb_bc1(bnd_idx)
             ! asm_prm_aer_lcl(1)       = asm_prm_bc1(bnd_idx)
@@ -1844,7 +2973,7 @@ CONTAINS
             ! ss_alb_aer_lcl(2)        = ss_alb_bc2(bnd_idx)
             ! asm_prm_aer_lcl(2)       = asm_prm_bc2(bnd_idx)
             ! ext_cff_mss_aer_lcl(2)   = ext_cff_mss_bc2(bnd_idx)
-   !H. Wang
+            !H. Wang
             ! aerosol species 3 optical properties
             ss_alb_aer_lcl(3)        = ss_alb_oc1(bnd_idx)
             asm_prm_aer_lcl(3)       = asm_prm_oc1(bnd_idx)
@@ -1874,11 +3003,16 @@ CONTAINS
             ss_alb_aer_lcl(8)        = ss_alb_dst4(bnd_idx)
             asm_prm_aer_lcl(8)       = asm_prm_dst4(bnd_idx)
             ext_cff_mss_aer_lcl(8)   = ext_cff_mss_dst4(bnd_idx)
+            ss_alb_aer_lcl(9)        = ss_alb_dst5(bnd_idx)
+            asm_prm_aer_lcl(9)       = asm_prm_dst5(bnd_idx)
+            ext_cff_mss_aer_lcl(9)   = ext_cff_mss_dst5(bnd_idx)
 
 
             ! 1. snow and aerosol layer column mass (L_snw, L_aer [kg/m^2])
             ! 2. optical Depths (tau_snw, tau_aer)
             ! 3. weighted Mie properties (tau, omega, g)
+
+            wvl_doint = wvl_ct(bnd_idx)
 
             ! Weighted Mie parameters of each layer
             DO i=snl_top,snl_btm,1
@@ -1940,29 +3074,84 @@ CONTAINS
                ext_cff_mss_aer_lcl(2)   = ext_cff_mss_bc2(bnd_idx)
 #endif
 
-               ! Calculate single-scattering albedo for internal mixing of dust-snow
-               IF (use_dust_snow_internal_mixing) THEN
-                   IF (bnd_idx < 4) THEN
-                      C_dust_total = mss_cnc_aer_lcl(i,5) + mss_cnc_aer_lcl(i,6) &
-                                   + mss_cnc_aer_lcl(i,7) + mss_cnc_aer_lcl(i,8)
-                      C_dust_total = C_dust_total * 1.0E+06_r8
-                      IF(C_dust_total > 0._r8) THEN
-                         IF (flg_slr_in == 1) THEN
-                            R_1_omega_tmp = dust_clear_d0(bnd_idx) &
-                                          + dust_clear_d2(bnd_idx)*(C_dust_total**dust_clear_d1(bnd_idx))
-                         ELSE
-                            R_1_omega_tmp = dust_cloudy_d0(bnd_idx) &
-                                          + dust_cloudy_d2(bnd_idx)*(C_dust_total**dust_cloudy_d1(bnd_idx))
-                         ENDIF
-                         ss_alb_snw_lcl(i) = 1.0_r8 - (1.0_r8 - ss_alb_snw_lcl(i)) *R_1_omega_tmp
-                      ENDIF
-                   ENDIF
-                   DO j = 5,8,1
-                      ss_alb_aer_lcl(j)        = 0._r8
-                      asm_prm_aer_lcl(j)       = 0._r8
-                      ext_cff_mss_aer_lcl(j)   = 0._r8
-                   ENDDO
-               ENDIF
+
+
+               ! Start BC/dust-snow internal mixing for wavelength<=1.2um
+               IF (wvl_doint <= 1.2_r8) THEN
+
+                  ! BC-snow internal mixing applied to hydrophilic BC IF activated
+                  ! BC-snow internal mixing primarily affect snow single-scattering albedo
+                  IF ( use_BC_snow_internal_mixing .and. (mss_cnc_aer_lcl(i,1) > 0._r8) ) THEN
+                     ! result from Eq.8b in He et al.(2017) is based on BC Re=0.1um &
+                     ! MAC=6.81 m2/g (@550 nm) & BC density=1.7g/cm3 (den_bc).
+                     ! To be consistent with Bond et al. 2006 recommeded value (BC MAC=7.5 m2/g @550nm)
+                     ! we made adjustments on BC size & density as follows to get MAC=7.5m2/g:
+                     ! (1) We USE BC Re=0.045um [geometric mean diameter=0.06um (Dentener et al.2006,
+                     ! Yu and Luo,2009) & geometric std=1.5 (Flanner et al.2007;Aoki et al., 2011)].
+                     ! (2) We tune BC density from 1.7 to 1.49 g/cm3 (den_bc_target) (Aoki et al., 2011).
+                     ! These adjustments also lead to consistent results with Flanner et al. 2012 (ACP) lookup table
+                     ! for BC-snow internal mixing enhancement in albedo reduction (He et al. 2018 ACP)
+                     DO ibb=1,sixteen_bands
+                        enh_omg_bcint_tmp(ibb) = bcint_d0(ibb) * &
+                           ( (mss_cnc_aer_lcl(i,1) * kg_to_ug * den_bc / den_bc_target + bcint_d2(ibb))**bcint_d1(ibb) )
+                        ! adjust enhancment factor for BC effective size from 0.1um to Re_bc (He et al. 2018 GRL Eqs.1a,1b)
+                        IF (ibb < 3) THEN ! near-UV
+                           bcint_m_tmp = bcint_m(1)
+                           bcint_n_tmp = bcint_n(1)
+                        ELSEIF (ibb >= 3 .and. ibb <= 11) THEN ! visible
+                           bcint_m_tmp = bcint_m(2)
+                           bcint_n_tmp = bcint_n(2)
+                        ELSE  ! ibb > 11, NIR
+                           bcint_m_tmp = bcint_m(3)
+                           bcint_n_tmp = bcint_n(3)
+                        ENDIF
+                        bcint_dd  = (Re_bc / radius_2)**bcint_m_tmp
+                        bcint_dd2 = (radius_1 / radius_2)**bcint_m_tmp
+                        bcint_f  = (Re_bc / radius_1)**bcint_n_tmp
+
+                        enh_omg_bcint_tmp2(ibb)=LOG10(max(1._r8,bcint_dd*((enh_omg_bcint_tmp(ibb)/bcint_dd2)**bcint_f)))
+                     ENDDO
+                     ! piecewise linear interpolate into targeted SNICAR bands in a logscale space
+                     CALL piecewise_linear_interp1d(sixteen_bands,bcint_wvl_ct,enh_omg_bcint_tmp2,wvl_doint,enh_omg_bcint_intp)
+                     ! update snow single-scattering albedo
+                     enh_omg_bcint_intp2 = 10._r8 ** enh_omg_bcint_intp
+                     enh_omg_bcint_intp2 = min(enh_omg_max, max(enh_omg_bcint_intp2, 1._r8)) ! constrain enhancement to a reasonable range
+                     ss_alb_snw_lcl(i)   = 1._r8 - (1._r8 - ss_alb_snw_lcl(i)) * enh_omg_bcint_intp2
+                     ss_alb_snw_lcl(i)   = max(0.5_r8, min(ss_alb_snw_lcl(i),1._r8))
+                     ! reset hydrophilic BC property to 0 since it is accounted by updated snow ss_alb above
+                     ss_alb_aer_lcl(1)       = 0.0
+                     asm_prm_aer_lcl(1)      = 0.0
+                     ext_cff_mss_aer_lcl(1)  = 0.0
+                  ENDIF ! ENDIF BC-snow mixing type
+
+                  ! Dust-snow internal mixing applied to all size bins IF activated
+                  ! Dust-snow internal mixing primarily affect snow single-scattering albedo
+                  ! default optics of externally mixed dust at 4 size bins based on effective
+                  ! radius of 1.38um and sigma=2.0 with truncation to each size bin (Flanner et al. 2021 GMD)
+                  ! parameterized dust-snow int mix results based on effective radius of 1.1um and sigma=2.0
+                  ! from (He et al. 2019 JAMES). Thus, the parameterization can be approximately applied to
+                  ! all dust size bins here.
+                  tot_dst_snw_conc = (mss_cnc_aer_lcl(i,5) + mss_cnc_aer_lcl(i,6) + &
+                     mss_cnc_aer_lcl(i,7) + mss_cnc_aer_lcl(i,8)) * kg_kg_to_ppm
+                  IF ( use_dust_snow_internal_mixing .and. (tot_dst_snw_conc > 0._r8) ) THEN
+                     DO idb=1, size_bins
+                        enh_omg_dstint_tmp(idb) = dstint_a1(idb)+dstint_a2(idb)*(tot_dst_snw_conc**dstint_a3(idb))
+                        enh_omg_dstint_tmp2(idb) = LOG10(max(enh_omg_dstint_tmp(idb),1._r8))
+                     ENDDO
+                     ! piecewise linear interpolate into targeted SNICAR bands in a logscale space
+                     CALL piecewise_linear_interp1d(size_bins,dstint_wvl_ct,enh_omg_dstint_tmp2,wvl_doint,enh_omg_dstint_intp)
+                     ! update snow single-scattering albedo
+                     enh_omg_dstint_intp2 = 10._r8 ** enh_omg_dstint_intp
+                     enh_omg_dstint_intp2 = min(enh_omg_max, max(enh_omg_dstint_intp2, 1._r8)) ! constrain enhancement to a reasonable range
+                     ss_alb_snw_lcl(i) = 1._r8 - (1._r8 - ss_alb_snw_lcl(i)) * enh_omg_dstint_intp2
+                     ss_alb_snw_lcl(i) = max(0.5_r8, min(ss_alb_snw_lcl(i),1._r8))
+                     ! reset all dust optics to zero  since it is accounted by updated snow ss_alb above
+                     ss_alb_aer_lcl(5:8)      = 0._r8
+                     asm_prm_aer_lcl(5:8)     = 0._r8
+                     ext_cff_mss_aer_lcl(5:8) = 0._r8
+                  ENDIF ! ENDIF dust-snow internal mixing
+
+               ENDIF ! ENDIF BC/dust-snow internal mixing (bands<1.2um)
 
                !mgf--
 
@@ -1970,11 +3159,7 @@ CONTAINS
                tau_snw(i) = L_snw(i)*ext_cff_mss_snw_lcl(i)
 
                DO j=1,sno_nbr_aer
-                  IF (use_dust_snow_internal_mixing .and. (j >= 5)) THEN
-                    L_aer(i,j)  = 0._r8
-                  ELSE
-                    L_aer(i,j)   = L_snw(i)*mss_cnc_aer_lcl(i,j)
-                  ENDIF
+                  L_aer(i,j)   = L_snw(i)*mss_cnc_aer_lcl(i,j)
                   tau_aer(i,j) = L_aer(i,j)*ext_cff_mss_aer_lcl(j)
                ENDDO
 
@@ -1987,6 +3172,26 @@ CONTAINS
                   omega_sum  = omega_sum + (tau_aer(i,j)*ss_alb_aer_lcl(j))
                   g_sum      = g_sum + (tau_aer(i,j)*ss_alb_aer_lcl(j)*asm_prm_aer_lcl(j))
                ENDDO
+
+
+               ! --------------------------------------snow algae--------------------------------------------
+               ss_alb_snwalg_lcl      = ss_alb_snwalg(bnd_idx)
+               ext_xsc_snwalg_lcl     = ext_xsc_snwalg(bnd_idx)
+               asm_prm_snwalg_lcl     = asm_prm_snwalg(bnd_idx)
+
+               IF (use_snicar_algae .and. i == snl_top .and. cellA_snow > 0.0_r8) THEN
+                  L_snwalg(i)   = cellA_snow                 ! Areal cell number concentration of algae [cells m⁻²]
+                  tau_snwalg(i) = L_snwalg(i) * ext_xsc_snwalg_lcl
+
+                  tau_sum   = tau_sum + tau_snwalg(i)
+                  omega_sum = omega_sum + tau_snwalg(i) * ss_alb_snwalg_lcl
+                  g_sum     = g_sum + tau_snwalg(i) * ss_alb_snwalg_lcl * asm_prm_snwalg_lcl
+               ELSE
+                  ! snow algae in non-top v layers are removed.
+                  L_snwalg(i) = 0.0_r8
+                  tau_snwalg(i) = 0.0_r8
+               ENDIF
+               ! --------------------------------------snow algae--------------------------------------------
 
                tau(i)    = tau_sum + tau_snw(i)
                omega(i)  = (1/tau(i))*(omega_sum+(ss_alb_snw_lcl(i)*tau_snw(i)))
@@ -2059,67 +3264,67 @@ CONTAINS
                   ws = omega_star(i)
                   gs = g_star(i)
 
-                 ! Delta-Eddington solution expressions
-                 ! n(uu,et)         = ((uu+c1)*(uu+c1)/et ) - ((uu-c1)*(uu-c1)*et)
-                 ! u(w,gg,e)        = c1p5*(c1 - w*gg)/e
-                 ! el(w,gg)         = sqrt(c3*(c1-w)*(c1 - w*gg))
-                 lm = sqrt(c3*(c1-ws)*(c1 - ws*gs))  !lm = el(ws,gs)
-                 ue = c1p5*(c1 - ws*gs)/lm           !ue = u(ws,gs,lm)
-                 extins = max(exp_min, exp(-lm*ts))
-                 ne = ((ue+c1)*(ue+c1)/extins) - ((ue-c1)*(ue-c1)*extins) !ne = n(ue,extins)
+                  ! Delta-Eddington solution expressions
+                  ! n(uu,et)         = ((uu+c1)*(uu+c1)/et ) - ((uu-c1)*(uu-c1)*et)
+                  ! u(w,gg,e)        = c1p5*(c1 - w*gg)/e
+                  ! el(w,gg)         = sqrt(c3*(c1-w)*(c1 - w*gg))
+                  lm = sqrt(c3*(c1-ws)*(c1 - ws*gs))  !lm = el(ws,gs)
+                  ue = c1p5*(c1 - ws*gs)/lm           !ue = u(ws,gs,lm)
+                  extins = max(exp_min, exp(-lm*ts))
+                  ne = ((ue+c1)*(ue+c1)/extins) - ((ue-c1)*(ue-c1)*extins) !ne = n(ue,extins)
 
-                 ! first calculation of rdif, tdif using Delta-Eddington formulas
-                 ! rdif_a(k) = (ue+c1)*(ue-c1)*(c1/extins - extins)/ne
-                 rdif_a(i) = (ue**2-c1)*(c1/extins - extins)/ne
-                 tdif_a(i) = c4*ue/ne
+                  ! first calculation of rdif, tdif using Delta-Eddington formulas
+                  ! rdif_a(k) = (ue+c1)*(ue-c1)*(c1/extins - extins)/ne
+                  rdif_a(i) = (ue**2-c1)*(c1/extins - extins)/ne
+                  tdif_a(i) = c4*ue/ne
 
-                 ! evaluate rdir,tdir for direct beam
-                 trnlay(i) = max(exp_min, exp(-ts/mu_not))
+                  ! evaluate rdir,tdir for direct beam
+                  trnlay(i) = max(exp_min, exp(-ts/mu_not))
 
-                 ! Delta-Eddington solution expressions
-                 ! alpha(w,uu,gg,e) = p75*w*uu*((c1 + gg*(c1-w))/(c1 - e*e*uu*uu))
-                 ! agamm(w,uu,gg,e) = p5*w*((c1 + c3*gg*(c1-w)*uu*uu)/(c1-e*e*uu*uu))
-                 ! alp = alpha(ws,mu_not,gs,lm)
-                 ! gam = agamm(ws,mu_not,gs,lm)
-                 alp = cp75*ws*mu_not*((c1 + gs*(c1-ws))/(c1 - lm*lm*mu_not*mu_not))
-                 gam = cp5*ws*((c1 + c3*gs*(c1-ws)*mu_not*mu_not)/(c1-lm*lm*mu_not*mu_not))
-                 apg = alp + gam
-                 amg = alp - gam
+                  ! Delta-Eddington solution expressions
+                  ! alpha(w,uu,gg,e) = p75*w*uu*((c1 + gg*(c1-w))/(c1 - e*e*uu*uu))
+                  ! agamm(w,uu,gg,e) = p5*w*((c1 + c3*gg*(c1-w)*uu*uu)/(c1-e*e*uu*uu))
+                  ! alp = alpha(ws,mu_not,gs,lm)
+                  ! gam = agamm(ws,mu_not,gs,lm)
+                  alp = cp75*ws*mu_not*((c1 + gs*(c1-ws))/(c1 - lm*lm*mu_not*mu_not))
+                  gam = cp5*ws*((c1 + c3*gs*(c1-ws)*mu_not*mu_not)/(c1-lm*lm*mu_not*mu_not))
+                  apg = alp + gam
+                  amg = alp - gam
 
-                 rdir(i) = apg*rdif_a(i) +  amg*(tdif_a(i)*trnlay(i) - c1)
-                 tdir(i) = apg*tdif_a(i) + (amg* rdif_a(i)-apg+c1)*trnlay(i)
+                  rdir(i) = apg*rdif_a(i) +  amg*(tdif_a(i)*trnlay(i) - c1)
+                  tdir(i) = apg*tdif_a(i) + (amg* rdif_a(i)-apg+c1)*trnlay(i)
 
-                 ! recalculate rdif,tdif using direct angular integration over rdir,tdir,
-                 ! since Delta-Eddington rdif formula is not well-behaved (it is usually
-                 ! biased low and can even be negative); USE ngmax angles and gaussian
-                 ! integration for most accuracy:
-                 R1 = rdif_a(i) ! USE R1 as temporary
-                 T1 = tdif_a(i) ! USE T1 as temporary
-                 swt = c0
-                 smr = c0
-                 smt = c0
-                 DO ng=1,ngmax
-                    mu  = difgauspt(ng)
-                    gwt = difgauswt(ng)
-                    swt = swt + mu*gwt
-                    trn = max(exp_min, exp(-ts/mu))
-                    ! alp = alpha(ws,mu,gs,lm)
-                    ! gam = agamm(ws,mu,gs,lm)
-                    alp = cp75*ws*mu*((c1 + gs*(c1-ws))/(c1 - lm*lm*mu*mu))
-                    gam = cp5*ws*((c1 + c3*gs*(c1-ws)*mu*mu)/(c1-lm*lm*mu*mu))
-                    apg = alp + gam
-                    amg = alp - gam
-                    rdr = apg*R1 + amg*T1*trn - amg
-                    tdr = apg*T1 + amg*R1*trn - apg*trn + trn
-                    smr = smr + mu*rdr*gwt
-                    smt = smt + mu*tdr*gwt
-                 ENDDO      ! ng
-                 rdif_a(i) = smr/swt
-                 tdif_a(i) = smt/swt
+                  ! recalculate rdif,tdif using direct angular integration over rdir,tdir,
+                  ! since Delta-Eddington rdif formula is not well-behaved (it is usually
+                  ! biased low and can even be negative); use ngmax angles and gaussian
+                  ! integration for most accuracy:
+                  R1 = rdif_a(i) ! use R1 as temporary
+                  T1 = tdif_a(i) ! use T1 as temporary
+                  swt = c0
+                  smr = c0
+                  smt = c0
+                  DO ng=1,ngmax
+                     mu  = difgauspt(ng)
+                     gwt = difgauswt(ng)
+                     swt = swt + mu*gwt
+                     trn = max(exp_min, exp(-ts/mu))
+                     ! alp = alpha(ws,mu,gs,lm)
+                     ! gam = agamm(ws,mu,gs,lm)
+                     alp = cp75*ws*mu*((c1 + gs*(c1-ws))/(c1 - lm*lm*mu*mu))
+                     gam = cp5*ws*((c1 + c3*gs*(c1-ws)*mu*mu)/(c1-lm*lm*mu*mu))
+                     apg = alp + gam
+                     amg = alp - gam
+                     rdr = apg*R1 + amg*T1*trn - amg
+                     tdr = apg*T1 + amg*R1*trn - apg*trn + trn
+                     smr = smr + mu*rdr*gwt
+                     smt = smt + mu*tdr*gwt
+                  ENDDO      ! ng
+                  rdif_a(i) = smr/swt
+                  tdif_a(i) = smt/swt
 
-                 ! homogeneous layer
-                 rdif_b(i) = rdif_a(i)
-                 tdif_b(i) = tdif_a(i)
+                  ! homogeneous layer
+                  rdif_b(i) = rdif_a(i)
+                  tdif_b(i) = tdif_a(i)
 
                ENDIF ! trntdr(k) > trmin
 
@@ -2140,9 +3345,9 @@ CONTAINS
                tdrrdir     = trndir(i)*rdir(i)
                tdndif      = trntdr(i) - trndir(i)
                trntdr(i+1) = trndir(i)*tdir(i) + &
-                    (tdndif + tdrrdir*rdndif(i))*refkm1*tdif_a(i)
+                  (tdndif + tdrrdir*rdndif(i))*refkm1*tdif_a(i)
                rdndif(i+1) = rdif_b(i) + &
-                    (tdif_b(i)*rdndif(i)*refkm1*tdif_a(i))
+                  (tdif_b(i)*rdndif(i)*refkm1*tdif_a(i))
                trndif(i+1) = trndif(i)*refkm1*tdif_a(i)
 
             ENDDO       !   END main level loop
@@ -2165,8 +3370,8 @@ CONTAINS
             rupdir(snl_btm_itf) = albsfc(2)
             rupdif(snl_btm_itf) = albsfc(2)
             IF (bnd_idx == 1) THEN
-                rupdir(snl_btm_itf) = albsfc(1)
-                rupdif(snl_btm_itf) = albsfc(1)
+               rupdir(snl_btm_itf) = albsfc(1)
+               rupdif(snl_btm_itf) = albsfc(1)
             ENDIF
 
             DO i=snl_btm,snl_top,-1
@@ -2176,8 +3381,8 @@ CONTAINS
                ! scattered and tran thru top layer from below, plus diff tran ref
                ! from lower layer with interface scattering tran thru top from below
                rupdir(i) = rdir(i) &
-                    + (        trnlay(i)  *rupdir(i+1) &
-                    +  (tdir(i)-trnlay(i))*rupdif(i+1))*refkp1*tdif_b(i)
+                  + (        trnlay(i)  *rupdir(i+1) &
+                  +  (tdir(i)-trnlay(i))*rupdif(i+1))*refkp1*tdif_b(i)
                ! dif from top layer from above, plus dif tran upwards reflected and
                ! interface scattered which tran top from below
                rupdif(i) = rdif_a(i) + tdif_a(i)*rupdif(i+1)*refkp1*tdif_b(i)
@@ -2217,8 +3422,8 @@ CONTAINS
                ! netflux, down - up
                ! dfdir = fdirdn - fdirup
                dfdir(i) = trndir(i) &
-                           + (trntdr(i)-trndir(i)) * (c1 - rupdif(i)) * refk &
-                           -  trndir(i)*rupdir(i)  * (c1 - rdndif(i)) * refk
+                  + (trntdr(i)-trndir(i)) * (c1 - rupdif(i)) * refk &
+                  -  trndir(i)*rupdir(i)  * (c1 - rdndif(i)) * refk
                IF (dfdir(i) < puny) dfdir(i) = c0
                ! dfdif = fdifdn - fdifup
                dfdif(i) = trndif(i) * (c1 - rupdif(i)) * refk
@@ -2228,41 +3433,41 @@ CONTAINS
             ! SNICAR_AD_RT is called twice for direct and diffuse incident fluxes
             ! direct incident
             IF (flg_slr_in == 1) THEN
-              albedo = rupdir(snl_top)
-              dftmp  = dfdir
-              refk   = c1/(c1 - rdndif(snl_top)*rupdif(snl_top))
-              F_sfc_pls = (trndir(snl_top)*rupdir(snl_top) + &
-                          (trntdr(snl_top)-trndir(snl_top))  &
-                           *rupdif(snl_top))*refk
-            !diffuse incident
+               albedo = rupdir(snl_top)
+               dftmp  = dfdir
+               refk   = c1/(c1 - rdndif(snl_top)*rupdif(snl_top))
+               F_sfc_pls = (trndir(snl_top)*rupdir(snl_top) + &
+                  (trntdr(snl_top)-trndir(snl_top))  &
+                  *rupdif(snl_top))*refk
+               !diffuse incident
             ELSE
-              albedo = rupdif(snl_top)
-              dftmp  = dfdif
-              refk   = c1/(c1 - rdndif(snl_top)*rupdif(snl_top))
-              F_sfc_pls = trndif(snl_top)*rupdif(snl_top)*refk
+               albedo = rupdif(snl_top)
+               dftmp  = dfdif
+               refk   = c1/(c1 - rdndif(snl_top)*rupdif(snl_top))
+               F_sfc_pls = trndif(snl_top)*rupdif(snl_top)*refk
             ENDIF
 
             ! Absorbed flux in each layer
             DO i=snl_top,snl_btm,1
-              F_abs(i) = dftmp(i)-dftmp(i+1)
-              flx_abs_lcl(i,bnd_idx) = F_abs(i)
+               F_abs(i) = dftmp(i)-dftmp(i+1)
+               flx_abs_lcl(i,bnd_idx) = F_abs(i)
 
-              ! ERROR check: negative absorption
-              IF (p_is_master) THEN
-                 IF (flx_abs_lcl(i,bnd_idx) < -0.00001) THEN
-                    write (iulog,"(a,e13.6,a,i6)") "SNICAR ERROR: negative absoption : ", flx_abs_lcl(i,bnd_idx)
-                    write(iulog,*) "SNICAR_AD STATS: snw_rds(0)= ", snw_rds(0)
-                    write(iulog,*) "SNICAR_AD STATS: L_snw(0)= ", L_snw(0)
-                    write(iulog,*) "SNICAR_AD STATS: h2osno= ", h2osno_lcl, " snl= ", snl_lcl
-                    write(iulog,*) "SNICAR_AD STATS: soot1(0)= ", mss_cnc_aer_lcl(0,1)
-                    write(iulog,*) "SNICAR_AD STATS: soot2(0)= ", mss_cnc_aer_lcl(0,2)
-                    write(iulog,*) "SNICAR_AD STATS: dust1(0)= ", mss_cnc_aer_lcl(0,3)
-                    write(iulog,*) "SNICAR_AD STATS: dust2(0)= ", mss_cnc_aer_lcl(0,4)
-                    write(iulog,*) "SNICAR_AD STATS: dust3(0)= ", mss_cnc_aer_lcl(0,5)
-                    write(iulog,*) "SNICAR_AD STATS: dust4(0)= ", mss_cnc_aer_lcl(0,6)
-                    CALL abort
-                 ENDIF
-              ENDIF
+               ! ERROR check: negative absorption
+               IF (p_is_master) THEN
+                  IF (flx_abs_lcl(i,bnd_idx) < -0.00001) THEN
+                     write (iulog,"(a,e13.6,a,i6)") "SNICAR ERROR: negative absoption : ", flx_abs_lcl(i,bnd_idx)
+                     write(iulog,*) "SNICAR_AD STATS: snw_rds(0)= ", snw_rds(0)
+                     write(iulog,*) "SNICAR_AD STATS: L_snw(0)= ", L_snw(0)
+                     write(iulog,*) "SNICAR_AD STATS: h2osno= ", h2osno_lcl, " snl= ", snl_lcl
+                     write(iulog,*) "SNICAR_AD STATS: soot1(0)= ", mss_cnc_aer_lcl(0,1)
+                     write(iulog,*) "SNICAR_AD STATS: soot2(0)= ", mss_cnc_aer_lcl(0,2)
+                     write(iulog,*) "SNICAR_AD STATS: dust1(0)= ", mss_cnc_aer_lcl(0,3)
+                     write(iulog,*) "SNICAR_AD STATS: dust2(0)= ", mss_cnc_aer_lcl(0,4)
+                     write(iulog,*) "SNICAR_AD STATS: dust3(0)= ", mss_cnc_aer_lcl(0,5)
+                     write(iulog,*) "SNICAR_AD STATS: dust4(0)= ", mss_cnc_aer_lcl(0,6)
+                     CALL abort
+                  ENDIF
+               ENDIF
             ENDDO
 
             ! absobed flux by the underlying ground
@@ -2272,13 +3477,13 @@ CONTAINS
             flx_abs_lcl(1,bnd_idx) = F_btm_net
 
             IF (flg_nosnl == 1) THEN
-               ! If there are no snow layers (but still snow), all absorbed energy must be in top soil layer
+               ! IF there are no snow layers (but still snow), all absorbed energy must be in top soil layer
                !flx_abs_lcl(:,bnd_idx) = 0._r8
                !flx_abs_lcl(1,bnd_idx) = F_abs(0) + F_btm_net
 
                ! changed on 20070408:
                ! OK to put absorbed energy in the fictitous snow layer because routine SurfaceRadiation
-               ! handles the CASE of no snow layers. Then, IF a snow layer is addded between now and
+               ! handles the case of no snow layers. THEN, IF a snow layer is addded between now and
                ! SurfaceRadiation (called in CanopyHydrology), absorbed energy will be properly distributed.
                flx_abs_lcl(0,bnd_idx) = F_abs(0)
                flx_abs_lcl(1,bnd_idx) = F_btm_net
@@ -2361,7 +3566,7 @@ CONTAINS
          albout(2) = flx_sum / sum(flx_wgt(nir_bnd_bgn:nir_bnd_end))
 
          ! Weight output NIR absorbed layer fluxes (flx_abs) appropriately
-         flx_abs(:,1) = flx_abs_lcl(:,1)
+         flx_abs(:,1) = flx_abs_lcl(maxsnl+1:1,1)
          DO i=snl_top,1,1
             flx_sum = 0._r8
             DO bnd_idx= nir_bnd_bgn,nir_bnd_end
@@ -2382,7 +3587,7 @@ CONTAINS
             flx_abs(snl_top,2) = flx_abs(snl_top,2) - flx_sza_adjust
          ENDIF
 
-      ! If snow < minimum_snow, but > 0, and there is sun, set albedo to underlying surface albedo
+      ! IF snow < minimum_snow, but > 0, and there is sun, set albedo to underlying surface albedo
       ELSEIF ( (coszen > 0._r8) .and. (h2osno_lcl < min_snw) .and. (h2osno_lcl > 0._r8) ) THEN
          albout(1) = albsfc(1)
          albout(2) = albsfc(2)
@@ -2393,19 +3598,23 @@ CONTAINS
          albout(2) = 0._r8
       ENDIF    ! IF column has snow and coszen > 0
 
-   ! END associate
+      !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+      !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+      ! IF were over land ice calculate the albedo of bare ice
+
+      ! END associate
 
    END SUBROUTINE SNICAR_AD_RT
    !-----------------------------------------------------------------------
 
 
-   SUBROUTINE SnowAge_grain( dtime          , snl            , dz              ,&
-                             qflx_snow_grnd , qflx_snwcp_ice , qflx_snofrz_lyr ,&
-                             do_capsnow     , frac_sno       , h2osno          ,&
-                             h2osno_liq     , h2osno_ice     , t_soisno        ,&
-                             t_grnd         , forc_t         , snw_rds          )
+   SUBROUTINE SnowAge_grain( dtime          , snl            , dz              , &
+                             qflx_snow_grnd , qflx_snwcp_ice , qflx_snofrz_lyr , &
+                             do_capsnow     , frac_sno       , h2osno          , &
+                             h2osno_liq     , h2osno_ice     , &
+                             t_soisno       , t_grnd         , &
+                             forc_t         , snw_rds        )
 !-----------------------------------------------------------------------
-!
 ! !DESCRIPTION:
 !  Updates the snow effective grain size (radius).
 !  Contributions to grain size evolution are from:
@@ -2468,8 +3677,8 @@ CONTAINS
 
    real(r8) , intent(inout)  ::  snw_rds        ( maxsnl+1:0 ) ! effective grain radius (col,lyr) [microns, m-6]
 
-   ! DAI, Dec. 29, 2022
-   !-----------------------------------------------------------------------
+! DAI, Dec. 29, 2022
+!-----------------------------------------------------------------------
    !
    ! !LOCAL VARIABLES:
    integer :: snl_top          ! top snow layer index [idx]
@@ -2704,26 +3913,26 @@ CONTAINS
          ENDDO
       ENDIF   ! ENDIF (snl < 0 )
 
-      ! Special CASE: snow on ground, but not enough to have defined a snow layer:
+      ! Special case: snow on ground, but not enough to have defined a snow layer:
       !   set snw_rds to fresh snow grain size:
 
       IF (snl >= 0 .and. h2osno > 0._r8) THEN
           snw_rds(0) = snw_rds_min
       ENDIF
 
-   ! END associate
+      ! END associate
 
    END SUBROUTINE SnowAge_grain
    !-----------------------------------------------------------------------
 
 
-   SUBROUTINE SnowOptics_init( fsnowoptics )
+   SUBROUTINE SnowOptics_init( fsnowoptics, ficephyprop )
 
    USE MOD_NetCDFSerial
 
    IMPLICIT NONE
 
-   character(len=256), intent(in) :: fsnowoptics     ! snow optical properties file name
+   character(len=256), intent(in) :: fsnowoptics, ficephyprop     ! snow optical properties file name
    character(len= 32) :: subname = 'SnowOptics_init' ! SUBROUTINE name
    integer :: atm_type_index                         ! index for atmospheric type
 
@@ -2760,12 +3969,18 @@ CONTAINS
       IF (p_is_master) THEN
          write(iulog,*) 'Attempting to read snow optical properties .....'
          write(iulog,*) subname,trim(fsnowoptics)
+         write(iulog,*) subname,trim(ficephyprop)
       ENDIF
 
       ! direct-beam snow Mie parameters:
       CALL ncio_read_bcast_serial (fsnowoptics, 'ss_alb_ice_drc', ss_alb_snw_drc)
       CALL ncio_read_bcast_serial (fsnowoptics, 'asm_prm_ice_drc', asm_prm_snw_drc)
       CALL ncio_read_bcast_serial (fsnowoptics, 'ext_cff_mss_ice_drc', ext_cff_mss_snw_drc)
+
+
+      CALL ncio_read_bcast_serial (ficephyprop, 'sca_cff_vlm_airbbl', sca_cff_vlm_airbbl)
+      CALL ncio_read_bcast_serial (ficephyprop, 'asm_prm_airbbl', asm_prm_airbbl)
+
 
       ! diffuse snow Mie parameters
       CALL ncio_read_bcast_serial (fsnowoptics, 'ss_alb_ice_dfs', ss_alb_snw_dfs)
@@ -2846,6 +4061,11 @@ CONTAINS
       CALL ncio_read_bcast_serial (fsnowoptics, 'asm_prm_dust04', asm_prm_dst4)
       CALL ncio_read_bcast_serial (fsnowoptics, 'ext_cff_mss_dust04', ext_cff_mss_dst4)
       !
+      ! dust species 5 Mie parameters (dust05)
+      CALL ncio_read_bcast_serial (fsnowoptics, 'ss_alb_dust05', ss_alb_dst5)
+      CALL ncio_read_bcast_serial (fsnowoptics, 'asm_prm_dust05', asm_prm_dst5)
+      CALL ncio_read_bcast_serial (fsnowoptics, 'ext_cff_mss_dust05', ext_cff_mss_dst5)
+      !
       !
 
       IF (p_is_master) THEN
@@ -2906,6 +4126,8 @@ CONTAINS
             ss_alb_dst3(1), ss_alb_dst3(2), ss_alb_dst3(3), ss_alb_dst3(4), ss_alb_dst3(5)
          write (iulog,*) 'SNICAR: Mie single scatter albedos for dust species 4: ', &
             ss_alb_dst4(1), ss_alb_dst4(2), ss_alb_dst4(3), ss_alb_dst4(4), ss_alb_dst4(5)
+         write (iulog,*) 'SNICAR: Mie single scatter albedos for dust species 5: ', &
+            ss_alb_dst5(1), ss_alb_dst5(2), ss_alb_dst5(3), ss_alb_dst5(4), ss_alb_dst5(5)
          write(iulog,*)
       ENDIF
 
@@ -2948,7 +4170,7 @@ CONTAINS
       ENDIF
 
    END SUBROUTINE SnowAge_init
-   !-----------------------------------------------------------------------
+!-----------------------------------------------------------------------
 
 
    real(r8) FUNCTION FreshSnowRadius (forc_t)
@@ -2996,5 +4218,54 @@ CONTAINS
 
    END FUNCTION FreshSnowRadius
 
+!-----------------------------------------------------------------------
+   SUBROUTINE piecewise_linear_interp1d(nd, xd, yd, xi, yi)
+
+! piecewise linear interpolation method for 1-dimensional data
+! original author: John Burkardt, Florida State University, 09/22/2012
+! Licencing: Original code distributed under the GNU LGPL license
+! Original code: https://people.sc.fsu.edu/~jburkardt/f77_src/pwl_interp_1d/pwl_interp_1d.f
+! Added and modified by Cenlin He (NCAR), 01/27/2022
+
+   IMPLICIT NONE
+
+   integer , intent(in)   :: nd         ! number of data points of (xd)
+   real(r8), intent(in)   :: xd(1:nd)   ! x-value of data points
+   real(r8), intent(in)   :: yd(1:nd)   ! y-value of data points
+   real(r8), intent(in)   :: xi         ! x-value for to-be-interpolated point
+   real(r8), intent(out)  :: yi         ! the interpolated value at xi
+
+   ! local variables
+   integer  :: i, k    ! loop index
+   real(r8) :: t
+
+      yi = 0._r8
+
+      ! IF only one data point
+      IF ( nd == 1 ) THEN
+         yi = yd(1)
+         RETURN
+      ENDIF
+
+      ! IF multiple data points
+      IF ( xi < xd(1) ) THEN ! extrapolate
+         t  = ( xi - xd(1) ) / ( xd(2) - xd(1) )
+         yi = (1._r8 - t) * yd(1) + t * yd(2)
+      ELSEIF ( xi > xd(nd) ) THEN ! extrapolate
+         t  = ( xi - xd(nd-1) ) / ( xd(nd) - xd(nd-1) )
+         yi = (1._r8 - t) * yd(nd-1) + t * yd(nd)
+      ELSE  ! piecsewise interpolate
+         DO k = 2, nd
+            IF ( (xd(k-1) <= xi) .and. (xi <= xd(k)) ) THEN
+               t  = ( xi - xd(k-1) ) / ( xd(k) - xd(k-1) )
+               yi = (1._r8 - t) * yd(k-1) + t * yd(k)
+               EXIT
+            ENDIF
+         ENDDO
+      ENDIF
+
+      RETURN
+
+   END SUBROUTINE piecewise_linear_interp1d
+
 END MODULE MOD_SnowSnicar
-! ---------- EOP ------------

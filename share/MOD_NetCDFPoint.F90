@@ -289,7 +289,7 @@ CONTAINS
    END SUBROUTINE read_point_5x5_var_2d_int32
 
    ! -----
-   SUBROUTINE read_point_5x5_var_2d_real8 (grid, dir_5x5, sfx, varname, site_lon, site_lat, rdata)
+   SUBROUTINE read_point_5x5_var_2d_real8 (grid, dir_5x5, sfx, varname, site_lon, site_lat, rdata, defval)
 
    IMPLICIT NONE
 
@@ -302,20 +302,26 @@ CONTAINS
    real(r8), intent(in) :: site_lat
 
    real(r8), intent(out) :: rdata
+   real(r8), intent(in), optional :: defval
 
    ! Local variables
    character(len=256) :: filename
-   integer  :: ncid, varid, start2(2)
+   integer  :: ncid, varid, start2(2), status
    real(r8) :: rcache(1)
 
       CALL get_5x5_filename (grid, dir_5x5, sfx, site_lon, site_lat, filename, start2)
 
       CALL nccheck (nf90_open      (trim(filename), NF90_NOWRITE, ncid), trace=trim(filename)//' cannot open')
-      CALL nccheck (nf90_inq_varid (ncid, trim(varname), varid), trace=trim(varname)//' in file '//trim(filename))
-      CALL nccheck (nf90_get_var   (ncid, varid, rcache, start2, (/1,1/)) )
-      CALL nccheck (nf90_close     (ncid) )
-
-      rdata = rcache(1)
+      status = nf90_inq_varid(ncid, trim(varname), varid)
+      IF (status == nf90_noerr) THEN
+         CALL nccheck (nf90_get_var (ncid, varid, rcache, start2, (/1,1/)) )
+         rdata = rcache(1)
+      ELSE IF (present(defval) .and. status == NF90_ENOTVAR) THEN
+         rdata = defval
+      ELSE
+         CALL nccheck (status, trace=trim(varname)//' in file '//trim(filename))
+      ENDIF
+      CALL nccheck (nf90_close (ncid) )
 
    END SUBROUTINE read_point_5x5_var_2d_real8
 

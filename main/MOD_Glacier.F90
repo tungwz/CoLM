@@ -1003,7 +1003,7 @@ CONTAINS
                       ! SNICAR
                       forc_aer    ,&
                       mss_bcpho   ,mss_bcphi   ,mss_ocpho ,mss_ocphi ,&
-                      mss_dst1    ,mss_dst2    ,mss_dst3  ,mss_dst4   )
+                      mss_dst1    ,mss_dst2    ,mss_dst3  ,mss_dst4, mss_dst5 )
 
 !=======================================================================
    USE MOD_Precision
@@ -1052,7 +1052,7 @@ CONTAINS
 
 ! Aerosol Fluxes (Jan. 07, 2023)
    ! aerosol deposition from atmosphere model (grd,aer) [kg m-1 s-1]
-   real(r8), intent(in) :: forc_aer ( 14 )
+   real(r8), intent(in) :: forc_aer ( 16 )  ! (dust05: 14->16)
 
    real(r8), intent(inout) :: &
         mss_bcpho (maxsnl+1:0), &! mass of hydrophobic BC in snow  (lyr) [kg]
@@ -1062,7 +1062,8 @@ CONTAINS
         mss_dst1  (maxsnl+1:0), &! mass of dust species 1 in snow  (lyr) [kg]
         mss_dst2  (maxsnl+1:0), &! mass of dust species 2 in snow  (lyr) [kg]
         mss_dst3  (maxsnl+1:0), &! mass of dust species 3 in snow  (lyr) [kg]
-        mss_dst4  (maxsnl+1:0)   ! mass of dust species 4 in snow  (lyr) [kg]
+        mss_dst4  (maxsnl+1:0), &! mass of dust species 4 in snow  (lyr) [kg]
+        mss_dst5  (maxsnl+1:0)   ! mass of dust species 5 in snow  (lyr) [kg]
 ! Aerosol Fluxes (Jan. 07, 2023)
 
 !-------------------------- Local Variables ----------------------------
@@ -1091,7 +1092,7 @@ CONTAINS
                          dz_icesno(lb:0),wice_icesno(lb:0),wliq_icesno(lb:0),gwat,&
                          forc_aer,&
                          mss_bcpho(lb:0), mss_bcphi(lb:0), mss_ocpho(lb:0), mss_ocphi(lb:0),&
-                         mss_dst1(lb:0), mss_dst2(lb:0), mss_dst3(lb:0), mss_dst4(lb:0) )
+                         mss_dst1(lb:0), mss_dst2(lb:0), mss_dst3(lb:0), mss_dst4(lb:0), mss_dst5(lb:0) )
       ENDIF
 
 !=======================================================================
@@ -1113,7 +1114,7 @@ CONTAINS
                          z_icesno(lb:1),dz_icesno(lb:1),zi_icesno(lb-1:1),&
                          wliq_icesno(lb:1),wice_icesno(lb:1),t_icesno(lb:1),scv,snowdp,&
                          mss_bcpho(lb:0), mss_bcphi(lb:0), mss_ocpho(lb:0), mss_ocphi(lb:0),&
-                         mss_dst1(lb:0), mss_dst2(lb:0), mss_dst3(lb:0), mss_dst4(lb:0) )
+                         mss_dst1(lb:0), mss_dst2(lb:0), mss_dst3(lb:0), mss_dst4(lb:0), mss_dst5(lb:0) )
 
          ! Divide thick snow elements
          IF(snl<0) &
@@ -1121,7 +1122,7 @@ CONTAINS
                          z_icesno(lb:0),dz_icesno(lb:0),zi_icesno(lb-1:0),&
                          wliq_icesno(lb:0),wice_icesno(lb:0),t_icesno(lb:0),&
                          mss_bcpho(lb:0), mss_bcphi(lb:0), mss_ocpho(lb:0), mss_ocphi(lb:0),&
-                         mss_dst1(lb:0), mss_dst2(lb:0), mss_dst3(lb:0), mss_dst4(lb:0) )
+                         mss_dst1(lb:0), mss_dst2(lb:0), mss_dst3(lb:0), mss_dst4(lb:0), mss_dst5(lb:0) )
       ENDIF
 
       IF (snl > maxsnl) THEN

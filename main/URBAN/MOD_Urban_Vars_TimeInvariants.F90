@@ -37,9 +37,9 @@ MODULE MOD_Urban_Vars_TimeInvariants
    real(r8), allocatable :: fgper         (:) !impervious fraction to ground area [-]
    real(r8), allocatable :: flake         (:) !lake fraction to ground area [-]
    real(r8), allocatable :: hroof         (:) !average building height [m]
-   real(r8), allocatable :: hroof_max     (:)
+   real(r8), allocatable :: hroof_std     (:) !building height standard deviation [m]
+   real(r8), allocatable :: hroof_max     (:) !maximum building height [m]
    real(r8), allocatable :: hroof_002     (:)
-   real(r8), allocatable :: hroof_std     (:)
    real(r8), allocatable :: rur_b         (:)
    real(r8), allocatable :: hlr           (:) !average building height to their side length [-]
 
@@ -106,11 +106,13 @@ CONTAINS
             allocate (fgper                (numurban))
             allocate (flake                (numurban))
             allocate (hroof                (numurban))
+            allocate (hroof_std            (numurban))
             allocate (hroof_max            (numurban))
             allocate (hroof_002            (numurban))
-            allocate (hroof_std            (numurban))
             allocate (rur_b                (numurban))
             allocate (hlr                  (numurban))
+            hroof_std = 0._r8
+            hroof_max = 0._r8
 
             allocate (alb_roof         (2,2,numurban))
             allocate (alb_wall         (2,2,numurban))
@@ -153,6 +155,7 @@ CONTAINS
 
    USE MOD_NetCDFVector
    USE MOD_LandUrban
+   USE MOD_SPMD_Task
 
    IMPLICIT NONE
 
@@ -184,6 +187,15 @@ CONTAINS
       CALL ncio_read_vector (file_restart, 'HT_STD'        , landurban, hroof_std )
       CALL ncio_read_vector (file_restart, 'RUR_B'         , landurban, rur_b     )
       CALL ncio_read_vector (file_restart, 'BUILDING_HLR'  , landurban, hlr       )
+      CALL ncio_read_vector (file_restart, 'HT_ROOF_STD'   , landurban, hroof_std, defval=0._r8 )
+      CALL ncio_read_vector (file_restart, 'HT_ROOF_MAX'   , landurban, hroof_max, defval=0._r8 )
+      IF (p_is_worker) THEN
+         IF (numurban > 0) THEN
+            WHERE (hroof_std < 0._r8) hroof_std = 0._r8
+            WHERE (hroof_std > hroof) hroof_std = hroof
+            WHERE (hroof_max < hroof) hroof_max = hroof
+         ENDIF
+      ENDIF
       CALL ncio_read_vector (file_restart, 'WTROAD_PERV'   , landurban, fgper     )
       CALL ncio_read_vector (file_restart, 'EM_ROOF'       , landurban, em_roof   )
       CALL ncio_read_vector (file_restart, 'EM_WALL'       , landurban, em_wall   )
@@ -263,10 +275,10 @@ CONTAINS
       ! morphological paras
       CALL ncio_write_vector (file_restart, 'WT_ROOF'       , 'urban', landurban, froof    , DEF_REST_CompressLevel)
       CALL ncio_write_vector (file_restart, 'HT_ROOF'       , 'urban', landurban, hroof    , DEF_REST_CompressLevel)
-      CALL ncio_write_vector (file_restart, 'HT_MAX'        , 'urban', landurban, hroof_max, DEF_REST_CompressLevel)
-      CALL ncio_write_vector (file_restart, 'HT_002'        , 'urban', landurban, hroof_002, DEF_REST_CompressLevel)
-      CALL ncio_write_vector (file_restart, 'HT_STD'        , 'urban', landurban, hroof_std, DEF_REST_CompressLevel)
+      CALL ncio_write_vector (file_restart, 'HT_ROOF_STD'   , 'urban', landurban, hroof_std, DEF_REST_CompressLevel)
+      CALL ncio_write_vector (file_restart, 'HT_ROOF_MAX'   , 'urban', landurban, hroof_max, DEF_REST_CompressLevel)
       CALL ncio_write_vector (file_restart, 'RUR_B'         , 'urban', landurban, rur_b    , DEF_REST_CompressLevel)
+      CALL ncio_write_vector (file_restart, 'HT_002'        , 'urban', landurban, hroof_002, DEF_REST_CompressLevel)
       CALL ncio_write_vector (file_restart, 'BUILDING_HLR'  , 'urban', landurban, hlr      , DEF_REST_CompressLevel)
       CALL ncio_write_vector (file_restart, 'WTROAD_PERV'   , 'urban', landurban, fgper    , DEF_REST_CompressLevel)
       CALL ncio_write_vector (file_restart, 'EM_ROOF'       , 'urban', landurban, em_roof  , DEF_REST_CompressLevel)
@@ -312,9 +324,9 @@ CONTAINS
             deallocate (fgper        )
             deallocate (flake        )
             deallocate (hroof        )
+            deallocate (hroof_std    )
             deallocate (hroof_max    )
             deallocate (hroof_002    )
-            deallocate (hroof_std    )
             deallocate (rur_b        )
             deallocate (hlr          )
 

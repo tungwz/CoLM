@@ -1384,7 +1384,7 @@ ENDIF
                ,t_grnd(i),tleaf(i),ldew(i),ldew_rain(i),ldew_snow(i),fwet_snow(i),sag(i),scv(i)&
                ,snowdp(i),fveg(i),fsno(i),sigf(i),green(i),lai(i),sai(i),lai_old(i),coszen(i)&
                ,snw_rds(:,i),mss_bcpho(:,i),mss_bcphi(:,i),mss_ocpho(:,i),mss_ocphi(:,i)&
-               ,mss_dst1(:,i),mss_dst2(:,i),mss_dst3(:,i),mss_dst4(:,i)&
+               ,mss_dst1(:,i),mss_dst2(:,i),mss_dst3(:,i),mss_dst4(:,i),mss_dst5(:,i)&
                ,alb(1:,1:,i),ssun(1:,1:,i),ssha(1:,1:,i)&
                ,ssoi(1:,1:,i),ssno(1:,1:,i),ssno_lyr(1:,1:,:,i)&
 #ifdef HYPERSPECTRAL
@@ -1393,6 +1393,8 @@ ENDIF
                ,thermk(i),extkb(i),extkd(i)&
                ,trad(i),tref(i),qref(i),rst(i),emis(i),zol(i),rib(i)&
                ,ustar(i),qstar(i),tstar(i),fm(i),fh(i),fq(i)&
+               ,bbl_eff_rad(:,i),ice_density(:,i),lnd_ice_bc(:,i),albice(:,:,i),bare_ice_flg(i),idate&
+               ,cellA_snow(i), bioA(i), cellV(i), bioV(i), ocV(i), growth_period(i), t_snowtop(i), cellA_ice(i), growth_period_ice(i)  &
 #ifdef HYPERSPECTRAL
                ! New added: hyperspectral scheme
                ,clr_frac, cld_frac &
@@ -1491,16 +1493,22 @@ ENDIF
                dz_sno_lake (:,u) = 0.   !interface depth lake [m]
 
                t_room        (u) = 283. !temperature of inner building [K]
+               t_roof        (u) = 283. !temperature of roof [K]
+               t_wall        (u) = 283. !temperature of wall [K]
+               tafu          (u) = 283. !temperature of outer building [K]
                troof_inner   (u) = 283. !temperature of inner roof [K]
                twsun_inner   (u) = 283. !temperature of inner sunlit wall [K]
                twsha_inner   (u) = 283. !temperature of inner shaded wall [K]
                Fhac          (u) = 0.   !sensible flux from heat or cool AC [W/m2]
                Fwst          (u) = 0.   !waste heat flux from heat or cool AC [W/m2]
                Fach          (u) = 0.   !flux from inner and outer air exchange [W/m2]
+               Fahe          (u) = 0.   !flux from metabolism and vehicle [W/m2]
+               Fhah          (u) = 0.   !sensible heat flux from heating [W/m2]
                meta          (u) = 0.   !flux from metabolic [W/m2]
                vehc          (u) = 0.   !flux from vehicle [W/m2]
 
                CALL UrbanIniTimeVar(i,froof(u),fgper(u),flake(u),hlr(u),hroof(u),&
+                  hroof_std(u),hroof_max(u),&
                   alb_roof(:,:,u),alb_wall(:,:,u),alb_gimp(:,:,u),alb_gper(:,:,u),&
                   rho(:,:,m),tau(:,:,m),fveg(i),htop(i),hbot(i),lai(i),sai(i),coszen(i),&
                   fsno_roof(u),fsno_gimp(u),fsno_gper(u),fsno_lake(u),&
