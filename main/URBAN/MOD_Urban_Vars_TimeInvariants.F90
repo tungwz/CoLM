@@ -182,9 +182,7 @@ CONTAINS
       ! morphological paras
       CALL ncio_read_vector (file_restart, 'WT_ROOF'       , landurban, froof     )
       CALL ncio_read_vector (file_restart, 'HT_ROOF'       , landurban, hroof     )
-      CALL ncio_read_vector (file_restart, 'HT_MAX'        , landurban, hroof_max )
       CALL ncio_read_vector (file_restart, 'HT_002'        , landurban, hroof_002 )
-      CALL ncio_read_vector (file_restart, 'HT_STD'        , landurban, hroof_std )
       CALL ncio_read_vector (file_restart, 'RUR_B'         , landurban, rur_b     )
       CALL ncio_read_vector (file_restart, 'BUILDING_HLR'  , landurban, hlr       )
       CALL ncio_read_vector (file_restart, 'HT_ROOF_STD'   , landurban, hroof_std, defval=0._r8 )
